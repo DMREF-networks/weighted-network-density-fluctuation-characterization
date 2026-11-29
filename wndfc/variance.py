@@ -207,7 +207,7 @@ def compute_sigma2(net: Network2D,
         raise ValueError(f"R_grid.max()={R_grid.max()} exceeds {r_safe} (L/2, or the cell "
                          "inradius); the PBC min-image clip is only valid below that")
 
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(1)[0])
     windows = sample_uniform(rng, int(n_windows), cell)
 
     deltas = (net.edges_v2 - net.edges_v1).astype(np.float64, copy=False)

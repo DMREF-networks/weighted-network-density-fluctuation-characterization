@@ -128,7 +128,11 @@ def load_packing(directory: str, *, edges: Optional[str] = None,
     """A disk-packing directory in the idealPackingLibrary layout:
 
         positions.dat   N x 2 centres        radii.dat    N radii
-        latticeVectors.dat  2 x 2 (rows = lattice vectors)   scalars.dat  key value
+        latticeVectors.dat  2 x 2 (columns = lattice vectors)   scalars.dat  key value
+
+    The library stores the lattice vectors as the COLUMNS of latticeVectors.dat;
+    the returned ``cell`` holds them as rows (the ``pbc.Cell`` convention), i.e.
+    the transpose of the file.
 
     ``edges``: an explicit edge-list file; with ``edges_search`` the loader also
     looks for ``<name>edges.npy`` / ``<name>edges.txt`` up to four directory
@@ -145,7 +149,7 @@ def load_packing(directory: str, *, edges: Optional[str] = None,
         raise ValueError(f"positions.dat must be (N, 2); got {pts.shape}")
     lat = os.path.join(d, "latticeVectors.dat")
     if os.path.exists(lat):
-        cell = load_lattice(lat)
+        cell = Cell(load_lattice(lat).A.T)                 # file columns -> Cell rows
     else:
         side = float(np.loadtxt(os.path.join(d, "boxSize.dat")).ravel()[0])
         cell = Cell.square(side)

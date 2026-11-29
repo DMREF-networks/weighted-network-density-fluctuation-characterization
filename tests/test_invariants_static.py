@@ -151,6 +151,12 @@ def test_porod_limit(dim):
     assert abs(float(sr.g_d_form_factor(np.array([0.0]), dim=dim)[0]) - 1.0) < 1e-9
 
 
+def test_g2_finite_at_struve_root():
+    z = 25.765368692261003                      # a root of H_0 where scipy.special.struve(0,z) is nan
+    g = float(sr.g_d_form_factor(np.array([0.5 * z]), dim=2)[0])
+    assert abs(g - 0.077160491592287) < 1e-6
+
+
 @pytest.mark.parametrize("nt", ["D", "V"])
 def test_truncated_moment_matches_small_r(nets2d, nt):
     net = nets2d[nt]

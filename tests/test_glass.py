@@ -8,7 +8,16 @@ the authors' <name>edges.npy reachable above it; otherwise the module skips.
   7.5  the power dual is the radical-axis network (every V-edge perpendicular
        to its primal edge) and coincides with the radical Delaunay of the disks
   7.7  tiling of the V/T/D weight schemes on the four derived networks
-  7.8  edge list == radical Delaunay == contacts (gap statistics)
+  7.8  edge list == radical Delaunay == contacts: every listed pair touches,
+       |r_ij| = R_i + R_j to rounding, on this packing and on every packing
+       next to it in the library
+
+The contact gaps are the one check here that sees the cell matrix itself: the
+library's latticeVectors.dat holds the lattice vectors as columns, and a cell
+read transposed leaves the topology, the triangulation census and every tiling
+sum unchanged (det A = det A^T) while the contacts across the cell boundary
+open by the asymmetry of the matrix.  A nearly symmetric cell hides that, hence
+the check over the whole library.
 """
 from __future__ import annotations
 
@@ -47,14 +56,36 @@ def test_edge_list_is_a_torus_triangulation(packing):
     assert d["is_triangulation"] and d["n_homology"] == 0 and not d["degenerate"]
 
 
+CONTACT_TOL = 1e-9                         # relative gap |r_ij| / (R_i + R_j) - 1 of touching disks
+
+
+def _contacts_close(pk) -> bool:
+    s = contact_gap_stats(pk["points"], pk["cell"], pk["edges"], pk["radii"], CONTACT_TOL)
+    return s["n_gap_gt_tol"] == 0 and max(abs(s["max_gap"]), abs(s["min_gap"])) < CONTACT_TOL
+
+
 def test_contacts_radical_and_edges_agree(packing):
-    stats = contact_gap_stats(packing["points"], packing["cell"], packing["edges"], packing["radii"], 1e-3)
-    assert stats["n_gap_gt_tol"] == 0 and stats["max_gap"] < 1e-2
+    assert _contacts_close(packing)
     _, radical = voronoi_cells_general(packing["points"], packing["cell"], packing["radii"])
     e = packing["edges"]
     file_set = {(int(min(a, b)), int(max(a, b))) for a, b in e}
     rad_set = {(int(a), int(b)) for a, b in radical}
     assert file_set == rad_set
+
+
+def test_contacts_close_on_every_packing_of_the_library():
+    parent = os.path.dirname(os.path.abspath(GLASS.rstrip("/\\")))
+    checked = []
+    for name in sorted(os.listdir(parent)):
+        d = os.path.join(parent, name)
+        if not os.path.isfile(os.path.join(d, "latticeVectors.dat")):
+            continue
+        pk = load_packing(d)
+        if pk["edges"] is None or pk["radii"] is None:
+            continue
+        assert _contacts_close(pk), name
+        checked.append(name)
+    assert checked
 
 
 def test_power_dual_is_the_radical_axis_network(packing):

@@ -136,7 +136,7 @@ def compute_sigma2_3d(net: Network3D,
         raise ValueError(f"R_grid.max()={R_grid.max()} exceeds L/2={0.5 * L}; "
                          "PBC min-image clip is only valid for R <= L/2")
 
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(1)[0])
     windows = rng.uniform(0.0, L, size=(int(n_windows), 3))
 
     deltas = (net.edges_v2 - net.edges_v1).astype(np.float64, copy=False)

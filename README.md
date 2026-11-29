@@ -246,7 +246,7 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 | `--h-ell-r-max FLOAT` | `L/4` | Max pair distance (capped at PBC safe radius). |
 | `--h-ell-n-bins`, `--h-ell-n-samples` | `200`, `256` | Distance bins and arclength draws per pair. |
 | `--out PATH` | `chi_<ntype>_<weight>_seed<S>.npz` | Output result `.npz` path (overrides `--out-root`). |
-| `--out-root DIR` | — | Write to `DIR/<tag>/<tag>_seed<S>.npz`, `<tag>` = `<ntype>_<gen>_<weight>[_th<theta>]` (`wndfc.dir_tag`; the layout `figures/` and the data deposit use). |
+| `--out-root DIR` | — | Write to `DIR/<tag>/<tag>_seed<S>.npz`, `<tag>` = `<ntype>_<gen>_<weight>[_th<theta>]` (`wndfc.dir_tag`; the layout `figures/` uses). |
 | `--save-weights`, `--save-edge-data` | `False` | Include `w`/`ell` or full edge/cell arrays in result `.npz`. |
 
 ---

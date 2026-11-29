@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "weighted-network-density-fluctuation-characterization"
-version = "4.1.0"
+version = "4.1.1"
 description = "Spectral density and edge-length variance of weighted periodic tessellation networks (2D/3D)"
 readme = "README.md"
 license = { file = "LICENSE" }

@@ -812,7 +812,9 @@ def g_d_form_factor(x, dim: int = 2) -> np.ndarray:
         # int_0^z J_0(t) dt = z J_0(z) + (pi z / 2) [J_1(z) H_0(z) - J_0(z) H_1(z)]
         # (Struve H_nu); exact for all z, unlike scipy.special.itj0y0.
         z = 2.0 * xm
-        ij0 = z * j0(z) + 0.5 * np.pi * z * (j1(z) * struve(0, z) - j0(z) * struve(1, z))
+        # scipy gives nan in narrow gaps at the roots of H_0
+        h0 = np.nan_to_num(struve(0,z))
+        ij0 = z * j0(z) + 0.5 * np.pi * z * (j1(z) * h0 - j0(z) * struve(1,z))
         out[m] = (ij0 - j1(z)) / xm
     elif dim == 3:
         si = sici(2.0 * xm)[0]

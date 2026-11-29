@@ -36,8 +36,9 @@ chi_panels.TESS_COLORS.update(SCHEME_COLORS)     # extra keys only; the C/D/G/V 
 
 DASH_DOT = (0, (0.8, 1.4))
 SCHEMES_STYLE = dict(RELEASE_STYLE, legend_fs=11, ystride=2)   # the paper's schemes panel: 11 pt legend and annotation
-XLIM = (10 ** -2, 10 ** -0.03)
+XLIM = (10 ** -2.5, 10 ** -0.03)             # the first shell sits at x = 0.0077
 YLIM = (10 ** -7.5, 10 ** 0.6)
+GUIDE_REGION = (0.2032, 0.6251)              # the guides span x = 0.01 .. 0.11 (fractions of the log x span)
 
 
 NAME = {"D": ("contact", r"Contact network"), "V": ("power", r"Power Voronoi")}   # stem, annotation
@@ -46,7 +47,11 @@ NAME = {"D": ("contact", r"Contact network"), "V": ("power", r"Power Voronoi")} 
 def _curve(data: str, weight_tag: str, label: str, color_key: str, ntype: str = "D") -> Curve:
     """Each packing carries its own sheared cell, hence its own k grid: scale every
     realization by its own metadata (norms.axes), then average on the first file's
-    scaled grid over the shared range (linear interpolation in log x)."""
+    scaled grid over the shared range (linear interpolation in log x).
+
+    The shared range is widened by half a shell spacing at each end: every file holds
+    the same end shells, only their positions differ with the cell, and a grid point
+    just outside a file's own range takes that file's end-shell value (np.interp)."""
     files = sorted(glob.glob(os.path.join(data, f"{ntype}_packing_{weight_tag}", "*.npz")))
     if not files:
         raise FileNotFoundError(os.path.join(data, f"{ntype}_packing_{weight_tag}", "*.npz"))
@@ -59,7 +64,10 @@ def _curve(data: str, weight_tag: str, label: str, color_key: str, ntype: str = 
             xs.append(x[m]); ys.append(y[m]); rho_w.append(meta.get("rho_w_emp"))
     lo = max(x[0] for x in xs)
     hi = min(x[-1] for x in xs)
-    xg = xs[0][(xs[0] >= lo) & (xs[0] <= hi)]
+    g = xs[0]
+    pad_lo = 0.5 * (g[1] - g[0]) if g.size > 1 else 0.0
+    pad_hi = 0.5 * (g[-1] - g[-2]) if g.size > 1 else 0.0
+    xg = g[(g >= lo - pad_lo) & (g <= hi + pad_hi)]
     yg = np.mean([np.interp(np.log(xg), np.log(x), y) for x, y in zip(xs, ys)], axis=0)
     return Curve(label=label, ntype=color_key, x=xg, y=yg,
                  meta={"n_files": len(files), "rho_w_emp": float(np.mean([r for r in rho_w if r is not None]))})
@@ -83,8 +91,8 @@ def main(argv=None):
         curves = [_curve(a.data, WEIGHT[s], LABEL[s], s + "s", nt) for s in ("V", "T", "D")]
         if glob.glob(os.path.join(a.data, f"{nt}_packing_power_kite", "*.npz")):   # P: optional fourth curve
             curves.append(_curve(a.data, WEIGHT["P"], LABEL["P"], "Ps", nt))
-        refs = [RefLine(3, (0.001, 0.53), 0.63, (0, (4.0, 1.4, 1.0, 1.4)), r"$k^{3}$"),
-        RefLine(4, (0.001, 0.53), 0.29, (0, (5.0, 2.0)), r"$k^{4}$")]
+        refs = [RefLine(3, GUIDE_REGION, 0.63, (0, (4.0, 1.4, 1.0, 1.4)), r"$k^{3}$"),
+                RefLine(4, GUIDE_REGION, 0.29, (0, (5.0, 2.0)), r"$k^{4}$")]
         out = plot_chi_panel(curves, os.path.join(a.out, f"{stem}_schemes.png"), refs=refs,
                              annot=annot, annot_loc=(0.1, 0.90), xlim=XLIM, ylim=YLIM,
                              legend_loc="lower right", legend_bbox=None, style=SCHEMES_STYLE)
