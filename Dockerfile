@@ -14,6 +14,7 @@ COPY pyproject.toml README.md LICENSE ./
 COPY wndfc ./wndfc
 COPY tests ./tests
 COPY figures ./figures
-RUN pip install --no-cache-dir --no-deps .
+RUN pip install --no-cache-dir --no-deps -e . \
+ && python wndfc/streaming/setup.py build_ext --inplace
 
 CMD ["python", "-m", "pytest", "tests", "-q"]

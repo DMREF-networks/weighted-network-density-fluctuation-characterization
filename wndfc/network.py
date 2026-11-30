@@ -584,6 +584,68 @@ def _gabriel_filter(points: np.ndarray, midpoints: np.ndarray,
     return keep
 
 
+def _pyvoro_v_primary_2d(points: np.ndarray, L: float):
+    """V primary pass on pyvoro -> ``(e_cell, e_nbr, raw_v1, raw_v2, triangles,
+    gen_areas)``.
+
+    One record per cell face with ``nbr > cell`` and at least two vertices, in
+    cell then face order; ``raw_v1 / raw_v2`` are that face's first two
+    vertices in the cell's own (unwrapped) frame.  ``gen_areas`` is the
+    per-generator cell area.
+    """
+    cells = _voropp_compute(points, L)
+    e_cell, e_nbr, v1, v2 = [], [], [], []
+    for ci, cell in enumerate(cells):
+        cell_verts = np.asarray(cell.get("vertices", []), dtype=float)
+        for face in cell.get("faces", []):
+            nbr = face.get("adjacent_cell")
+            if nbr is None or nbr < 0:
+                continue
+            if nbr <= ci:
+                continue
+            fv = face.get("vertices", [])
+            if len(fv) < 2:
+                continue
+            e_cell.append(ci)
+            e_nbr.append(nbr)
+            v1.append(cell_verts[fv[0]])
+            v2.append(cell_verts[fv[1]])
+    n = len(e_cell)
+    return (np.asarray(e_cell, dtype=np.int64), np.asarray(e_nbr, dtype=np.int64),
+            np.asarray(v1, dtype=float).reshape(n, 2), np.asarray(v2, dtype=float).reshape(n, 2),
+            _delaunay_triangles(cells), _voropp_cell_areas(cells))
+
+
+def _stream_v_primary_2d(points: np.ndarray, L: float):
+    """V primary pass on the streaming 2D extension (``None`` if unbuilt).
+
+    Same return layout as ``_pyvoro_v_primary_2d``.  Triangles follow the
+    topological rule of ``_stream_triangles_from_records``, identical to the
+    pyvoro path.  Every record with ``cell < neighbour`` is kept, ordered by
+    (cell, neighbour).  The vertex coordinates agree with pyvoro's (a 3D slab
+    build) to FP noise, so the two paths give the same network to rounding,
+    not bit for bit.
+    """
+    try:
+        from .streaming import stream_network_periodic_2d, AVAILABLE_2D
+    except ImportError:
+        return None
+    if not AVAILABLE_2D:
+        return None
+    areas, e_cell, e_nbr, v1, v2, _ = stream_network_periodic_2d(points, L)
+    e_cell = e_cell.astype(np.int64, copy=False)
+    e_nbr = e_nbr.astype(np.int64, copy=False)
+    if e_cell.shape[0] == 0:
+        z = np.zeros(0, dtype=np.int64)
+        return (z, z, np.zeros((0, 2)), np.zeros((0, 2)),
+                np.zeros((0, 3), dtype=np.int64), areas)
+    triangles = _stream_triangles_from_records(e_cell, e_nbr, v1, v2)
+    keep = np.flatnonzero((e_cell < e_nbr) & (e_nbr >= 0))
+    order = keep[np.lexsort((e_nbr[keep], e_cell[keep]))]
+    return (e_cell[order], e_nbr[order], np.asarray(v1, dtype=float)[order],
+            np.asarray(v2, dtype=float)[order], triangles, areas)
+
+
 def _build_V(points: np.ndarray, L: float,
              *, compute_cell_areas: bool = True) -> Network2D:
     """V-tessellation under the net_vor convention.
@@ -609,28 +671,23 @@ def _build_V(points: np.ndarray, L: float,
     dual_diamond_planar). 2D mirror of build_network_3d's
     ``compute_cell_volumes``; ``cell_star_lengths`` is built from edges and
     is unaffected, so star-based weights still work when this is off.
+
+    Primary pass (steps 1-2): the streaming 2D extension when it is built
+    (``WNDFC_NO_STREAM=1`` disables it) and returns a proper triangulation of
+    the torus (2N triangles, 3N edge records); else pyvoro.  voro++ builds
+    each cell on its own, so k-fold or near-coincident Voronoi vertices can be
+    resolved differently in neighbouring cells; those inputs keep the pyvoro
+    records, on which the site mapping below tiles.  On a proper triangulation
+    both passes give the same triangles, hence the same sites, and V-edge
+    endpoints that agree to FP noise.
     """
-    cells = _voropp_compute(points, L)
-
-    edge_records = []
-    for ci, cell in enumerate(cells):
-        cell_verts = np.asarray(cell.get("vertices", []), dtype=float)
-        for face in cell.get("faces", []):
-            nbr = face.get("adjacent_cell")
-            if nbr is None or nbr < 0:
-                continue
-            if nbr <= ci:
-                continue
-            fv = face.get("vertices", [])
-            if len(fv) < 2:
-                continue
-            v1 = cell_verts[fv[0]]
-            v2 = cell_verts[fv[1]]
-            edge_records.append((ci, nbr, v1, v2))
-
-    triangles = _delaunay_triangles(cells)
+    n_gen = int(points.shape[0])
+    primary = _stream_v_primary_2d(points, L)
+    if primary is None or primary[4].shape[0] != 2 * n_gen or primary[0].shape[0] != 3 * n_gen:
+        primary = _pyvoro_v_primary_2d(points, L)
+    e_cell, e_nbr, raw_v1, raw_v2, triangles, gen_areas = primary
     n_tri = int(triangles.shape[0])
-    n_edges = len(edge_records)
+    n_edges = int(e_cell.shape[0])
 
     if n_edges == 0 or n_tri == 0:
         zeros = np.zeros((0, 2), dtype=float)
@@ -671,16 +728,9 @@ def _build_V(points: np.ndarray, L: float,
         # are built from edges below, so star-based weights are unaffected.
         site_areas = np.zeros(n_sites, dtype=float)
 
-    raw_v1 = np.empty((n_edges, 2), dtype=float)
-    raw_v2 = np.empty((n_edges, 2), dtype=float)
-    raw_dual = np.empty(n_edges, dtype=float)  # |gen[ci] - gen[nbr]| (PBC)
-    edge_gen_pair = np.empty((n_edges, 2), dtype=np.int64)
-    for ei, (ci, nbr, v1, v2) in enumerate(edge_records):
-        edge_gen_pair[ei] = (ci, nbr)
-        raw_dual[ei] = float(np.linalg.norm(
-            min_image_delta(points[nbr] - points[ci], L)))
-        raw_v1[ei] = v1
-        raw_v2[ei] = v2
+    edge_gen_pair = np.stack([e_cell, e_nbr], axis=1)
+    # |gen[ci] - gen[nbr]| (PBC)
+    raw_dual = np.linalg.norm(min_image_delta(points[e_nbr] - points[e_cell], L), axis=1)
 
     # Endpoint -> site by position (voro++ vertices and analytic circumcenters
     # agree to FP noise; the dedup radius bounds the residual).
@@ -714,8 +764,7 @@ def _build_V(points: np.ndarray, L: float,
     star = _star_lengths_from_edges(n_sites, edge_left, edge_right, lengths)
 
     # Native (per-generator) rho_line_inv ingredients (cf. weights.py).
-    gen_areas = _voropp_cell_areas(cells)
-    gen_star_vedge = np.zeros(len(cells), dtype=float)
+    gen_star_vedge = np.zeros(int(gen_areas.shape[0]), dtype=float)
     np.add.at(gen_star_vedge, edge_gen_pair[:, 0], lengths)
     np.add.at(gen_star_vedge, edge_gen_pair[:, 1], lengths)
 

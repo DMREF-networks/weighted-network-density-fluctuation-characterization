@@ -16,6 +16,7 @@ except ImportError:
 
 HERE = Path(__file__).resolve().parent
 PROJ_ROOT = HERE.parent.parent
+os.chdir(HERE)
 
 # 2D sources: the vendored tree at wndfc/c_voro/2d/src/ (canonical chr1shr/voro
 # layout), else the VOROPP_2D_SRC override.
@@ -88,7 +89,7 @@ if sys.platform == "win32" and any("mingw" in a for a in sys.argv):
 elif sys.platform == "win32":
     _EXTRA = ["/O2", "/std:c++14"]  # MSVC rejects the GCC-style flags above
 
-sources = [str(HERE / "_streaming.pyx")] + voropp_sources
+sources = ["_streaming.pyx"] + [os.path.relpath(p, HERE) for p in voropp_sources]
 libraries = [] if voropp_sources else ["voro++"]
 
 ext_3d = Extension(
@@ -110,7 +111,7 @@ if _2d_info is not None:
     inc_2d = list(inc_2d) + [np.get_include()]
     ext_2d = Extension(
         "_streaming_2d",
-        sources=[str(HERE / "_streaming_2d.pyx")] + cc_2d,
+        sources=["_streaming_2d.pyx"] + [os.path.relpath(p, HERE) for p in cc_2d],
         include_dirs=inc_2d,
         language="c++",
         extra_compile_args=_EXTRA,

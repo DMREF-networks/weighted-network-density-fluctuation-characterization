@@ -59,7 +59,7 @@ import numpy as np
 from .network_3d import (
     Network3D,
     _delaunay_tets_3d,
-    _voropp_compute_3d,
+    compute_cells_3d,
 )
 from .pbc import min_image_delta
 
@@ -284,8 +284,7 @@ def _volumetric_delaunay(net: Network3D, *,
     er = net.edges_right_cell.astype(np.int64)
     edge_lookup = {(int(el[ei]), int(er[ei])): ei for ei in range(n_edges)}
 
-    cells = _voropp_compute_3d(pts, L)
-    tets = _delaunay_tets_3d(cells)
+    tets = _delaunay_tets_3d(compute_cells_3d(pts, L, keep_verts=False))
     n_tets = int(tets.shape[0])
 
     w = np.zeros(n_edges, dtype=float)
@@ -406,7 +405,10 @@ def _volumetric_voronoi(net: Network3D, *,
 
     The voro++ cells + dedup chain ``_build_V3`` ran is recomputed so each
     cell-local vertex maps to its global (deduped) V-vertex index with no
-    FP matching; a drift guard trips if the V-vertex count diverges.
+    FP matching.  That numbering follows the order of vertices inside each
+    cell, which is the cell producer's: the recomputed V-vertices must equal
+    ``net.points`` row for row (drift guard), i.e. the walk and the build
+    must come from the same producer.
     """
     L = float(net.L)
     if net.generators is None:
@@ -421,26 +423,17 @@ def _volumetric_voronoi(net: Network3D, *,
     from .pbc import wrap_to_box
 
     gens = np.asarray(net.generators, dtype=float)
-    cells = _voropp_compute_3d(gens, L)
-
-    cell_verts: List[np.ndarray] = []
-    offsets = np.empty(len(cells) + 1, dtype=np.int64)
-    offsets[0] = 0
-    for ci, cell in enumerate(cells):
-        cv = np.asarray(cell.get("vertices", []), dtype=float)
-        if cv.ndim != 2 or cv.shape[0] == 0:
-            cv = np.zeros((0, 3), dtype=float)
-        cell_verts.append(cv)
-        offsets[ci + 1] = offsets[ci] + cv.shape[0]
-    if offsets[-1] == 0:
+    cells = compute_cells_3d(gens, L)
+    offsets = cells.vert_ptr
+    if int(offsets[-1]) == 0:
         return _empty_result()
-    all_verts = wrap_to_box(np.concatenate(cell_verts, axis=0), L)
-    uniq_v, flat_to_uv = _dedup_points_2d(all_verts, L,
+    uniq_v, flat_to_uv = _dedup_points_2d(wrap_to_box(cells.verts, L), L,
                                           decimals=10, eps=1e-10)
-    if int(uniq_v.shape[0]) != int(net.points.shape[0]):
+    if uniq_v.shape != net.points.shape or not np.array_equal(uniq_v, net.points):
         raise ValueError(
-            f"_volumetric_voronoi: V-vertex recompute ({uniq_v.shape[0]}) "
-            f"!= net.points ({net.points.shape[0]}) -- _build_V3 chain drift")
+            f"_volumetric_voronoi: recomputed V-vertices ({uniq_v.shape[0]}, cells from "
+            f"{cells.backend}) differ from net.points ({net.points.shape[0]}) -- "
+            "_build_V3 chain drift (the network was built from another cell producer)")
 
     el = net.edges_left_cell.astype(np.int64)
     er = net.edges_right_cell.astype(np.int64)
@@ -463,8 +456,8 @@ def _volumetric_voronoi(net: Network3D, *,
     deficit_abs = 0.0
 
     com_vol_sum = 0.0
-    for ci, cell in enumerate(cells):
-        verts = cell_verts[ci]
+    for ci in range(cells.n_cells):
+        verts = cells.cell_verts(ci)
         if verts.shape[0] < 4:
             continue
         base = int(offsets[ci])
@@ -477,8 +470,7 @@ def _volumetric_voronoi(net: Network3D, *,
         # regardless of apex_mode (interior + stable), so the
         # vertex_mean path is bit-identical to the historical output.
         faces_oriented = []
-        for face in cell.get("faces", []):
-            fv = face.get("vertices", [])
+        for _nbr, fv in cells.cell_faces(ci):
             m = len(fv)
             if m < 3:
                 continue
@@ -815,8 +807,7 @@ def _volumetric_g_tess(net: Network3D) -> Dict:
     edge_lookup = {(int(el[ei]), int(er[ei])): ei for ei in range(n_edges)}
     g_edge_set = set(edge_lookup.keys())
 
-    cells = _voropp_compute_3d(pts, L)
-    tets = _delaunay_tets_3d(cells)
+    tets = _delaunay_tets_3d(compute_cells_3d(pts, L, keep_verts=False))
     n_tets = int(tets.shape[0])
     if n_tets == 0:
         return _empty_result_g()
@@ -925,10 +916,9 @@ def _volumetric_c_tess(net: Network3D, *,
 
     # Recompute the exact deterministic chain _build_C3 ran so that tet
     # index ti <-> net.points[ti] (the C-vertex = tet centroid) with no
-    # FP matching: both call _delaunay_tets_3d(_voropp_compute_3d(gens)),
-    # which returns np.asarray(sorted(set)), on the same net.generators.
-    cells = _voropp_compute_3d(gens, L)
-    tets = _delaunay_tets_3d(cells)
+    # FP matching: both call _delaunay_tets_3d on the cells of the same
+    # net.generators, which returns the sorted unique tets.
+    tets = _delaunay_tets_3d(compute_cells_3d(gens, L, keep_verts=False))
     n_tets = int(tets.shape[0])
     if n_tets != int(net.points.shape[0]):
         raise ValueError(

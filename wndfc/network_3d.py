@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Iterator, List, Optional, Tuple
 
 import numpy as np
 
@@ -130,6 +131,143 @@ class Network3D:
         return 2.0 * self.n_edges / n_v if n_v > 0 else 0.0
 
 
+@dataclass
+class VoroCells3D:
+    """Periodic 3D Voronoi tessellation, one record per cell, CSR layout.
+
+    ``verts`` are absolute coordinates in the owning cell's own frame
+    (generator + relative vertex): PBC-consistent within one cell, possibly
+    outside the box.  ``fv`` holds cell-local vertex indices in voro++
+    face-loop order; ``face_nbr`` is the neighbour particle id across each
+    face (periodic images carry the original id).  Within a cell the order of
+    vertices and faces is the producer's: the same cells from two producers
+    agree as sets, not index for index.
+    """
+
+    volumes: np.ndarray        # (N,) float64
+    vert_ptr: np.ndarray       # (N+1,) int64
+    verts: np.ndarray          # (n_verts, 3) float64
+    face_ptr: np.ndarray       # (N+1,) int64
+    face_nbr: np.ndarray       # (n_faces,) int64
+    fv_ptr: np.ndarray         # (n_faces+1,) int64
+    fv: np.ndarray             # (n_fv,) int32
+    backend: str = "pyvoro"
+
+    @property
+    def n_cells(self) -> int:
+        return int(self.volumes.shape[0])
+
+    @property
+    def n_faces(self) -> int:
+        return int(self.face_nbr.shape[0])
+
+    @property
+    def n_verts(self) -> int:
+        return int(self.verts.shape[0])
+
+    def __len__(self) -> int:
+        return self.n_cells
+
+    def cell_verts(self, ci: int) -> np.ndarray:
+        """(n_i, 3) vertex coordinates of cell ``ci`` (own frame)."""
+        return self.verts[self.vert_ptr[ci]:self.vert_ptr[ci + 1]]
+
+    def cell_faces(self, ci: int) -> Iterator[Tuple[int, np.ndarray]]:
+        """Yield ``(neighbour_id, local_vertex_loop)`` per face of ``ci``."""
+        for f in range(int(self.face_ptr[ci]), int(self.face_ptr[ci + 1])):
+            yield int(self.face_nbr[f]), self.fv[self.fv_ptr[f]:self.fv_ptr[f + 1]]
+
+    def cell_of_face(self) -> np.ndarray:
+        """Owning cell id per face."""
+        return np.repeat(np.arange(self.n_cells, dtype=np.int64), np.diff(self.face_ptr))
+
+
+def _pyvoro_blocks(n: int, L: float) -> int:
+    """voro++ block count per axis as pyvoro derives it from
+    ``dispersion = (L^3 / N)^(1/3)``: one block layout for both producers."""
+    dispersion = (float(L) ** 3 / max(int(n), 1)) ** (1.0 / 3.0)
+    return max(1, int(math.floor(float(L) / dispersion)))
+
+
+def _cells_from_pyvoro(cells) -> VoroCells3D:
+    """pyvoro's list of cell dicts as the CSR record (same content, same order)."""
+    N = len(cells)
+    nv = np.fromiter((len(c.get("vertices", [])) for c in cells), dtype=np.int64, count=N)
+    nf = np.fromiter((len(c.get("faces", [])) for c in cells), dtype=np.int64, count=N)
+    vert_ptr = np.zeros(N + 1, dtype=np.int64)
+    face_ptr = np.zeros(N + 1, dtype=np.int64)
+    np.cumsum(nv, out=vert_ptr[1:])
+    np.cumsum(nf, out=face_ptr[1:])
+    volumes = np.full(N, np.nan, dtype=float)
+    verts = np.empty((int(vert_ptr[-1]), 3), dtype=float)
+    face_nbr = np.empty(int(face_ptr[-1]), dtype=np.int64)
+    fv_counts = np.empty(int(face_ptr[-1]), dtype=np.int64)
+    fv_acc: List[int] = []
+    for ci, c in enumerate(cells):
+        volumes[ci] = float(c.get("volume", np.nan))
+        if nv[ci]:
+            verts[vert_ptr[ci]:vert_ptr[ci + 1]] = c["vertices"]
+        f = int(face_ptr[ci])
+        for face in c.get("faces", []):
+            nbr = face.get("adjacent_cell")
+            face_nbr[f] = -1 if nbr is None else int(nbr)
+            loop = face.get("vertices", [])
+            fv_counts[f] = len(loop)
+            fv_acc.extend(loop)
+            f += 1
+    fv_ptr = np.zeros(int(face_ptr[-1]) + 1, dtype=np.int64)
+    np.cumsum(fv_counts, out=fv_ptr[1:])
+    return VoroCells3D(volumes=volumes, vert_ptr=vert_ptr, verts=verts,
+                       face_ptr=face_ptr, face_nbr=face_nbr, fv_ptr=fv_ptr,
+                       fv=np.asarray(fv_acc, dtype=np.int32), backend="pyvoro")
+
+
+def _as_cells(cells) -> VoroCells3D:
+    """A ``VoroCells3D`` as is; a pyvoro cell list converted."""
+    return cells if isinstance(cells, VoroCells3D) else _cells_from_pyvoro(cells)
+
+
+def compute_cells_3d(points: np.ndarray, L: float, *,
+                     n_blocks: Optional[int] = None,
+                     keep_verts: bool = True) -> VoroCells3D:
+    """Primary periodic voro++ pass as a ``VoroCells3D`` record.
+
+    The streaming extension when its cell pass is built (``WNDFC_NO_STREAM=1``
+    disables it) and computes every cell; else pyvoro, converted once.
+    ``backend`` says which.  ``keep_verts=False`` returns the record without
+    the vertex coordinates (``verts`` empty), for callers that read only the
+    face / neighbour structure.
+    """
+    pts = np.ascontiguousarray(points, dtype=float)
+    N = int(pts.shape[0])
+    if N == 0:
+        return VoroCells3D(volumes=np.zeros(0), vert_ptr=np.zeros(1, np.int64),
+                           verts=np.zeros((0, 3)), face_ptr=np.zeros(1, np.int64),
+                           face_nbr=np.zeros(0, np.int64), fv_ptr=np.zeros(1, np.int64),
+                           fv=np.zeros(0, np.int32), backend="none")
+    try:
+        from .streaming import AVAILABLE_CELLS
+    except ImportError:
+        AVAILABLE_CELLS = False
+    out = None
+    if AVAILABLE_CELLS:
+        from .streaming import stream_cells_periodic_3d
+        nb = int(n_blocks) if n_blocks else _pyvoro_blocks(N, L)
+        vol, vptr, verts, fptr, fnbr, fvptr, fv, n_done = stream_cells_periodic_3d(pts, L, nb)
+        if n_done == N and np.all(np.isfinite(vol)):
+            out = VoroCells3D(volumes=vol, vert_ptr=vptr, verts=verts, face_ptr=fptr,
+                              face_nbr=fnbr.astype(np.int64, copy=False),
+                              fv_ptr=fvptr, fv=fv, backend="stream")
+        else:
+            print(f"    [wndfc 3D] streamed primary pass incomplete "
+                  f"(n_done={n_done}/{N}); using pyvoro")
+    if out is None:
+        out = _cells_from_pyvoro(_voropp_compute_3d(pts, L))
+    if not keep_verts:
+        out.verts = np.zeros((0, 3), dtype=float)
+    return out
+
+
 def _voropp_compute_3d(points: np.ndarray, L: float):
     import pyvoro
 
@@ -144,6 +282,8 @@ def _voropp_compute_3d(points: np.ndarray, L: float):
 
 
 def _voropp_cell_volumes(cells) -> np.ndarray:
+    if isinstance(cells, VoroCells3D):
+        return cells.volumes.copy()
     return np.asarray([float(c.get("volume", np.nan)) for c in cells], dtype=float)
 
 
@@ -174,75 +314,123 @@ def _star_lengths_from_edges(n_cells: int,
     return star
 
 
+# --- Combinatorics on the CSR record, vectorized ------------------------------------------
+# Face-loop walks run in cell chunks, so their transients do not grow with N
+# (~80 face-vertex rows per Poisson cell).
+_CHUNK_CELLS = 100_000
+
+
+def _unique_rows(arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Lexicographically sorted unique rows and the index of each row's first
+    occurrence in ``arr``."""
+    arr = np.ascontiguousarray(arr)
+    n = int(arr.shape[0])
+    if n == 0:
+        return arr, np.zeros(0, dtype=np.int64)
+    order = np.lexsort(arr.T[::-1])
+    s = arr[order]
+    new = np.empty(n, dtype=bool)
+    new[0] = True
+    np.any(s[1:] != s[:-1], axis=1, out=new[1:])
+    return s[new], order[new]
+
+
+def _chunk_face_rows(cells: VoroCells3D, c0: int, c1: int):
+    """Face-vertex rows of cells ``[c0, c1)`` as flat arrays.
+
+    Returns ``(F0, F1, m, face_of, fvs, pos, cell_of_face)``: the global face
+    range, vertices per face ``m`` (nf,), and per row the local face index,
+    the cell-local vertex index and the position within the loop;
+    ``cell_of_face`` (nf,) is the owning cell.  ``None`` when the range holds
+    no rows.
+    """
+    F0, F1 = int(cells.face_ptr[c0]), int(cells.face_ptr[c1])
+    if F1 == F0:
+        return None
+    J0, J1 = int(cells.fv_ptr[F0]), int(cells.fv_ptr[F1])
+    if J1 == J0:
+        return None
+    fvp = cells.fv_ptr[F0:F1 + 1] - J0
+    m = np.diff(fvp)
+    face_of = np.repeat(np.arange(F1 - F0, dtype=np.int64), m)
+    fvs = cells.fv[J0:J1].astype(np.int64, copy=False)
+    pos = np.arange(J1 - J0, dtype=np.int64) - fvp[face_of]
+    cell_of_face = np.repeat(np.arange(c0, c1, dtype=np.int64),
+                             np.diff(cells.face_ptr[c0:c1 + 1]))
+    return F0, F1, m, face_of, fvs, pos, cell_of_face
+
+
+def _pair_keys(cells: VoroCells3D):
+    """Per face with a neighbour: the (min, max) cell pair, and the face mask."""
+    nbr = cells.face_nbr.astype(np.int64, copy=False)
+    cell = cells.cell_of_face()
+    ok = nbr >= 0
+    return np.stack([np.minimum(cell, nbr)[ok], np.maximum(cell, nbr)[ok]], axis=1), ok
+
+
 def _unique_cell_pairs_3d(cells) -> Tuple[np.ndarray, np.ndarray]:
-    seen = set()
-    pairs = []
-    for ci, cell in enumerate(cells):
-        for face in cell.get("faces", []):
-            nbr = face.get("adjacent_cell")
-            if nbr is None or nbr < 0:
-                continue
-            key = (ci, nbr) if ci < nbr else (nbr, ci)
-            if key in seen:
-                continue
-            seen.add(key)
-            pairs.append(key)
-    if not pairs:
+    """Unique (min, max) neighbour pairs, lexicographically sorted."""
+    keys, _ = _pair_keys(_as_cells(cells))
+    if keys.shape[0] == 0:
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    pairs.sort()
-    arr = np.asarray(pairs, dtype=np.int64)
-    return arr[:, 0], arr[:, 1]
+    uniq, _ = _unique_rows(keys)
+    return uniq[:, 0].copy(), uniq[:, 1].copy()
 
 
-def _polygon_area_3d(verts: np.ndarray) -> float:
-    """Area of a planar convex polygon (ordered 3D vertex loop) via a
-    triangle fan from the first vertex. Translation-invariant, so the
-    owning cell's frame is fine."""
-    n = int(verts.shape[0])
-    if n < 3:
-        return 0.0
-    e1 = verts[1:-1] - verts[0]
-    e2 = verts[2:] - verts[0]
-    nrm = np.cross(e1, e2).sum(axis=0)
-    return 0.5 * float(np.linalg.norm(nrm))
+def _face_areas_3d(cells: VoroCells3D) -> np.ndarray:
+    """Area of every face: a planar convex polygon given as an ordered vertex
+    loop, by a triangle fan from its first vertex (0 below three vertices).
+    Translation-invariant, so the owning cell's frame serves."""
+    areas = np.zeros(cells.n_faces, dtype=float)
+    N = cells.n_cells
+    for c0 in range(0, N, _CHUNK_CELLS):
+        c1 = min(c0 + _CHUNK_CELLS, N)
+        rows = _chunk_face_rows(cells, c0, c1)
+        if rows is None:
+            continue
+        F0, F1, m, face_of, fvs, pos, cell_of_face = rows
+        nf = F1 - F0
+        V = cells.verts[cells.vert_ptr[cell_of_face][face_of] + fvs]
+        first = np.zeros(nf, dtype=np.int64)
+        has = m > 0
+        first[has] = (cells.fv_ptr[F0:F1] - int(cells.fv_ptr[F0]))[has]
+        v0 = V[first]
+        idx = np.flatnonzero((pos >= 1) & (pos <= m[face_of] - 2))
+        if idx.size:
+            f_idx = face_of[idx]
+            cr = np.cross(V[idx] - v0[f_idx], V[idx + 1] - v0[f_idx])
+            nrm = np.stack([np.bincount(f_idx, weights=cr[:, k], minlength=nf)
+                            for k in range(3)], axis=1)
+            a = 0.5 * np.sqrt(np.einsum("ij,ij->i", nrm, nrm))
+            a[m < 3] = 0.0
+            areas[F0:F1] = a
+    return areas
 
 
 def _unique_cell_pairs_area_3d(cells):
-    """``_unique_cell_pairs_3d`` plus the Voronoi facet area per cell-pair
-    (the shared polygon's area, the dual face of the Delaunay edge). Facet
-    vertices are read in the owning cell's frame (PBC-consistent within one
-    cell). Returns ``(left, right, facet_area)``, sorted/aligned as the
-    pair-only twin."""
-    seen = {}
-    for ci, cell in enumerate(cells):
-        verts = np.asarray(cell.get("vertices", []), dtype=float)
-        for face in cell.get("faces", []):
-            nbr = face.get("adjacent_cell")
-            if nbr is None or nbr < 0:
-                continue
-            key = (ci, nbr) if ci < nbr else (nbr, ci)
-            if key in seen:
-                continue
-            fv = face.get("vertices", [])
-            seen[key] = (_polygon_area_3d(verts[fv])
-                         if len(fv) >= 3 and verts.shape[0] > 0 else 0.0)
-    if not seen:
-        return (np.zeros(0, dtype=np.int64),
-                np.zeros(0, dtype=np.int64),
+    """``_unique_cell_pairs_3d`` plus the Voronoi facet area per cell pair
+    (the shared polygon, dual face of the Delaunay edge), read from the first
+    face met for the pair in cell-then-face order.  Returns
+    ``(left, right, facet_area)``, aligned with the pair-only twin."""
+    cells = _as_cells(cells)
+    keys, ok = _pair_keys(cells)
+    if keys.shape[0] == 0:
+        return (np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64),
                 np.zeros(0, dtype=float))
-    pairs = sorted(seen.keys())
-    arr = np.asarray(pairs, dtype=np.int64)
-    areas = np.asarray([seen[k] for k in pairs], dtype=float)
-    return arr[:, 0], arr[:, 1], areas
+    areas = _face_areas_3d(cells)[ok]
+    uniq, first = _unique_rows(keys)
+    return uniq[:, 0].copy(), uniq[:, 1].copy(), areas[first]
 
 
 def _build_D3(points: np.ndarray, L: float,
               *, retain_voropp_cells: bool = False) -> Network3D:
-    cells = _voropp_compute_3d(points, L)
+    cells = compute_cells_3d(points, L)
     left, right, facet_areas = _unique_cell_pairs_area_3d(cells)
-    cell_volumes = _voropp_cell_volumes(cells)
+    cell_volumes = cells.volumes.copy()
+    n_cells = cells.n_cells
     n_edges = int(left.shape[0])
     keep_cells = cells if retain_voropp_cells else None
+    del cells
     if n_edges == 0:
         zeros3 = np.zeros((0, 3), dtype=float)
         return Network3D(L=L, ntype="D", points=points,
@@ -250,7 +438,7 @@ def _build_D3(points: np.ndarray, L: float,
                          edges_lengths=np.zeros(0),
                          edges_left_cell=left, edges_right_cell=right,
                          cell_volumes=cell_volumes,
-                         cell_star_lengths=np.zeros(len(cells)),
+                         cell_star_lengths=np.zeros(n_cells),
                          edges_dual_area=np.zeros(0),
                          voropp_cells=keep_cells)
     p_left = points[left]
@@ -258,7 +446,7 @@ def _build_D3(points: np.ndarray, L: float,
     delta = min_image_delta(p_right - p_left, L)
     v2 = p_left + delta
     lengths = np.linalg.norm(delta, axis=1)
-    star = _star_lengths_from_edges(len(cells), left, right, lengths)
+    star = _star_lengths_from_edges(n_cells, left, right, lengths)
     return Network3D(L=L, ntype="D", points=points,
                      edges_v1=p_left.copy(), edges_v2=v2,
                      edges_lengths=lengths,
@@ -270,24 +458,20 @@ def _build_D3(points: np.ndarray, L: float,
 
 def _gabriel_filter_3d(points: np.ndarray, midpoints: np.ndarray,
                        radii: np.ndarray, L: float) -> np.ndarray:
-    """Keep edges whose diametral sphere contains no other generator."""
+    """Keep edges whose diametral sphere (shrunk by 1e-9, so its own two
+    endpoints stay outside) contains no generator.  Periodic KD-tree."""
     from scipy.spatial import cKDTree
 
-    shifts = np.array([(dx, dy, dz)
-                       for dx in (-1, 0, 1)
-                       for dy in (-1, 0, 1)
-                       for dz in (-1, 0, 1)], dtype=float) * L
-    tiled = np.concatenate([points + s for s in shifts], axis=0)
-    tree = cKDTree(tiled)
-    n_orig = points.shape[0]
-    keep = np.ones(midpoints.shape[0], dtype=bool)
-    eps = 1e-9
-    for k_idx, (m, r) in enumerate(zip(midpoints, radii)):
-        idxs = tree.query_ball_point(m, r - eps)
-        idxs_orig = {idx % n_orig for idx in idxs}
-        if len(idxs_orig) > 0:
-            keep[k_idx] = False
-    return keep
+    L = float(L)
+    if midpoints.shape[0] == 0:
+        return np.zeros(0, dtype=bool)
+    pts = np.mod(np.asarray(points, dtype=float), L)
+    pts[pts >= L] = 0.0
+    mids = np.mod(np.asarray(midpoints, dtype=float), L)
+    mids[mids >= L] = 0.0
+    r = np.maximum(np.asarray(radii, dtype=float) - 1e-9, 0.0)
+    counts = cKDTree(pts, boxsize=L).query_ball_point(mids, r, return_length=True)
+    return np.asarray(counts) == 0
 
 
 def _build_G3(points: np.ndarray, L: float,
@@ -314,62 +498,117 @@ def _build_G3(points: np.ndarray, L: float,
                      voropp_cells=base.voropp_cells)
 
 
-def _enumerate_voronoi_edges_3d(cells):
-    """Walk every cell's face polygons and emit one record per Voronoi edge.
+def _run_starts(keys: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
+    """Group boundaries of already-sorted key columns: ``(starts, counts)``."""
+    n = int(keys[0].shape[0])
+    if n == 0:
+        return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
+    same = np.ones(n - 1, dtype=bool)
+    for k in keys:
+        same &= (k[1:] == k[:-1])
+    starts = np.flatnonzero(np.concatenate([[True], ~same])).astype(np.int64)
+    return starts, np.diff(np.append(starts, n))
 
-    A Voronoi edge in 3D is shared by exactly 3 generic Voronoi cells. Within
-    a single cell ``ci`` the edge appears as a polygon side shared by two of
-    ``ci``'s faces; the neighbors of those two faces are the other two cells.
-    Dedup key = sorted 3-cell tuple ``(ci, nj, nk)``.
 
-    Yields tuples ``(triple, ci, v_a_local, v_b_local, nj, nk)`` so the caller
-    can pull the endpoint coordinates from ``cells[ci]['vertices']`` directly
-    (vertex coords within one cell are PBC-consistent).
+@dataclass
+class VoronoiEdges3D:
+    """One record per 3D Voronoi edge (see ``_voronoi_edges_3d``)."""
+    triples: np.ndarray   # (n, 3) sorted generator ids sharing the edge
+    cell: np.ndarray      # (n,) cell whose frame supplies the endpoints
+    va: np.ndarray        # (n,) cell-local vertex index of endpoint a
+    vb: np.ndarray        # (n,) cell-local vertex index of endpoint b
+    nj: np.ndarray        # (n,) the other two cells, as met in ``cell``
+    nk: np.ndarray
+
+    @property
+    def n_edges(self) -> int:
+        return int(self.cell.shape[0])
+
+
+def _voronoi_edges_3d(cells) -> VoronoiEdges3D:
+    """Every 3D Voronoi edge once, keyed by its three incident cells.
+
+    Within a cell a Voronoi edge is a polygon side shared by exactly two of
+    the cell's faces; the neighbours across those faces are the other two
+    cells.  Sides on a number of faces other than two (degenerate vertices),
+    or whose neighbour ids repeat or include the cell itself, are skipped.
+    An edge is reported from the lowest-numbered cell that holds it, with the
+    endpoint order of that cell's lowest-numbered face containing the side;
+    records come in (cell, face, side) order.
     """
-    seen = set()
-    for ci, cell in enumerate(cells):
-        faces = cell.get("faces", [])
-        v_to_faces: dict = {}
-        for fi, face in enumerate(faces):
-            for v_local in face.get("vertices", []):
-                v_to_faces.setdefault(int(v_local), []).append(fi)
-        for fi, face in enumerate(faces):
-            fv = face.get("vertices", [])
-            m = len(fv)
-            if m < 3:
-                continue
-            for i in range(m):
-                va = int(fv[i])
-                vb = int(fv[(i + 1) % m])
-                shared = set(v_to_faces.get(va, ())) & set(v_to_faces.get(vb, ()))
-                shared.discard(fi)
-                if len(shared) != 1:
-                    continue
-                fj = next(iter(shared))
-                nj = faces[fi].get("adjacent_cell")
-                nk = faces[fj].get("adjacent_cell")
-                if nj is None or nk is None or nj < 0 or nk < 0:
-                    continue
-                if nj == nk or nj == ci or nk == ci:
-                    continue
-                triple = tuple(sorted((ci, int(nj), int(nk))))
-                if triple in seen:
-                    continue
-                seen.add(triple)
-                yield triple, ci, va, vb, int(nj), int(nk)
+    cells = _as_cells(cells)
+    face_nbr = cells.face_nbr.astype(np.int64, copy=False)
+    N = cells.n_cells
+    acc = {k: [] for k in ("tri", "cell", "va", "vb", "nj", "nk")}
+    for c0 in range(0, N, _CHUNK_CELLS):
+        c1 = min(c0 + _CHUNK_CELLS, N)
+        rows = _chunk_face_rows(cells, c0, c1)
+        if rows is None:
+            continue
+        F0, F1, m, face_of, fvs, pos, cell_of_face = rows
+        m_of = m[face_of]
+        nrow = fvs.shape[0]
+        nxt = np.where(pos + 1 < m_of, np.arange(1, nrow + 1, dtype=np.int64),
+                       (cells.fv_ptr[F0:F1] - int(cells.fv_ptr[F0]))[face_of])
+        va = fvs
+        vb = fvs[nxt]
+        cell_of = cell_of_face[face_of]
+        ok = m_of >= 3
+        va, vb, cell_of, face_of = va[ok], vb[ok], cell_of[ok], face_of[ok]
+        lo = np.minimum(va, vb)
+        hi = np.maximum(va, vb)
+        order = np.lexsort((face_of, hi, lo, cell_of))
+        cell_s = cell_of[order]
+        face_s = face_of[order]
+        starts, counts = _run_starts([cell_s, lo[order], hi[order]])
+        g = starts[counts == 2]
+        if g.size == 0:
+            continue
+        ci = cell_s[g]
+        nj = face_nbr[face_s[g] + F0]
+        nk = face_nbr[face_s[g + 1] + F0]
+        keep = (nj >= 0) & (nk >= 0) & (nj != nk) & (nj != ci) & (nk != ci)
+        sel = order[g][keep]
+        ci, nj, nk = ci[keep], nj[keep], nk[keep]
+        o2 = np.argsort(sel, kind="stable")           # back to (cell, face, side) order
+        ci, nj, nk, sel = ci[o2], nj[o2], nk[o2], sel[o2]
+        acc["tri"].append(np.sort(np.stack([ci, nj, nk], axis=1), axis=1))
+        acc["cell"].append(ci)
+        acc["va"].append(va[sel])
+        acc["vb"].append(vb[sel])
+        acc["nj"].append(nj)
+        acc["nk"].append(nk)
+    if not acc["cell"]:
+        z = np.zeros(0, dtype=np.int64)
+        return VoronoiEdges3D(triples=np.zeros((0, 3), dtype=np.int64),
+                              cell=z, va=z, vb=z, nj=z, nk=z)
+    tri = np.concatenate(acc["tri"], axis=0)
+    cat = {k: np.concatenate(v) for k, v in acc.items() if k != "tri"}
+    del acc
+    uniq, first = _unique_rows(tri)
+    del tri
+    perm = np.argsort(first, kind="stable")           # first-met order, not sorted-triple order
+    first = first[perm]
+    return VoronoiEdges3D(triples=uniq[perm], cell=cat["cell"][first],
+                          va=cat["va"][first], vb=cat["vb"][first],
+                          nj=cat["nj"][first], nk=cat["nk"][first])
 
 
-def _triangle_area_pbc(generators: np.ndarray, triple, L: float) -> float:
-    """Area of the Delaunay triangle (3 generators) under PBC.
+def _triangle_areas_pbc(generators: np.ndarray, triples: np.ndarray,
+                        L: float) -> np.ndarray:
+    """Areas of the Delaunay triangles ``triples`` (n, 3) under PBC.
 
     Anchored on the first generator and unwrapped via min-image deltas to the
-    other two; area = |(p1 - p0) x (p2 - p0)| / 2. Used as the dual-face
-    quantity for a 3D Voronoi edge (which is shared by exactly 3 cells).
+    other two; area = |(p1 - p0) x (p2 - p0)| / 2.  The dual-face quantity of
+    a 3D Voronoi edge (which is shared by exactly 3 cells).
     """
-    p0 = generators[triple[0]]
-    d1 = min_image_delta(generators[triple[1]] - p0, L)
-    d2 = min_image_delta(generators[triple[2]] - p0, L)
-    return 0.5 * float(np.linalg.norm(np.cross(d1, d2)))
+    if triples.shape[0] == 0:
+        return np.zeros(0, dtype=float)
+    p0 = generators[triples[:, 0]]
+    d1 = min_image_delta(generators[triples[:, 1]] - p0, L)
+    d2 = min_image_delta(generators[triples[:, 2]] - p0, L)
+    c = np.cross(d1, d2)
+    return 0.5 * np.sqrt(np.einsum("ij,ij->i", c, c))
 
 
 def _tet_circumcenter_pbc(generators: np.ndarray, tet: np.ndarray,
@@ -441,7 +680,9 @@ def _build_V3(points: np.ndarray, L: float,
     ``star_inv``, ``dual_area``. Saves the bulk of the V-build memory at large
     N (the secondary tess is the OOM bottleneck, not the primary).
     """
-    cells = _voropp_compute_3d(points, L)
+    cells = compute_cells_3d(points, L)
+    build_tag = cells.backend + "_vert"
+    n_gen = cells.n_cells
 
     # --- V-vertices from voro++ verts, single source ---
     # Identity AND geometry both come from the voro++ Voronoi vertices
@@ -457,35 +698,19 @@ def _build_V3(points: np.ndarray, L: float,
     # identity, `inverse` identity) -> bit-identical.
     from .network import _dedup_points_2d
 
-    # Gather every per-cell voro++ vertex (global box coords) + flat offsets
-    # so (ci, v_local) -> flat row -> deduped global V-vertex id.
-    cell_vert_arrs = []
-    offsets = np.empty(len(cells) + 1, dtype=np.int64)
-    offsets[0] = 0
-    for ci, cell in enumerate(cells):
-        cv = np.asarray(cell.get("vertices", []), dtype=float)
-        if cv.ndim != 2 or cv.shape[0] == 0:
-            cv = np.zeros((0, 3), dtype=float)
-        cell_vert_arrs.append(cv)
-        offsets[ci + 1] = offsets[ci] + cv.shape[0]
-    if offsets[-1] == 0:
-        all_verts = np.zeros((0, 3), dtype=float)
-    else:
-        all_verts = wrap_to_box(np.concatenate(cell_vert_arrs, axis=0), L)
+    n_vverts_raw = int(cells.vert_ptr[-1])
+    all_verts = wrap_to_box(cells.verts, L)
     # Tight tolerances at the V-vertex site only: near-coincident Voronoi
     # vertices can be ~1e-9·L apart (~5e-8 at L=50), so the global
     # midpoint-tuned defaults (1e-6 Stage-1, 1e-4 Stage-2) would merge them.
     # 1e-10 is above FP coordinate noise (~1e-13·L) yet below that separation.
     uniq_v, flat_to_uv = _dedup_points_2d(all_verts, L,
                                           decimals=10, eps=1e-10)
+    del all_verts
     n_uv = int(uniq_v.shape[0])
 
-    edge_records = []   # (triple, ci, va, vb)
-    for triple, ci, va, vb, _nj, _nk in _enumerate_voronoi_edges_3d(cells):
-        if cell_vert_arrs[ci].shape[0] == 0:
-            continue
-        edge_records.append((triple, ci, int(va), int(vb)))
-    n_edges = len(edge_records)
+    ve = _voronoi_edges_3d(cells)
+    n_edges = ve.n_edges
 
     if n_edges == 0 or n_uv == 0:
         zeros3 = np.zeros((0, 3), dtype=float)
@@ -498,33 +723,41 @@ def _build_V3(points: np.ndarray, L: float,
                         cell_star_lengths=np.zeros(n_uv),
                         edges_dual_area=np.zeros(0))
         net.build_diag = {
-            "build": "pyvoro_vert",
-            "n_vverts_raw": int(offsets[-1]), "n_uniq_vverts": n_uv,
+            "build": build_tag,
+            "n_vverts_raw": n_vverts_raw, "n_uniq_vverts": n_uv,
             "n_v_edges_raw": 0, "n_v_edges": 0,
             "n_selfloop_dropped": 0,
             "frac_selfloop": 0.0, "frac_zero_len_edges": 0.0,
         }
         return net
 
-    edge_left_uv = np.empty(n_edges, dtype=np.int64)
-    edge_right_uv = np.empty(n_edges, dtype=np.int64)
-    raw_v1 = np.empty((n_edges, 3), dtype=float)
-    raw_v2 = np.empty((n_edges, 3), dtype=float)
-    edges_dual_area = np.empty(n_edges, dtype=float)
-    edge_gen_triple = np.empty((n_edges, 3), dtype=np.int64)
-    for ei, (triple, ci, va, vb) in enumerate(edge_records):
-        cv = cell_vert_arrs[ci]
-        raw_v1[ei] = cv[va]            # same-cell frame -> PBC-consistent
-        raw_v2[ei] = cv[vb]
-        edge_left_uv[ei] = flat_to_uv[offsets[ci] + va]
-        edge_right_uv[ei] = flat_to_uv[offsets[ci] + vb]
-        edges_dual_area[ei] = _triangle_area_pbc(points, triple, L)
-        edge_gen_triple[ei] = triple
+    base = cells.vert_ptr[ve.cell]
+    raw_v1 = cells.verts[base + ve.va]            # same-cell frame -> PBC-consistent
+    raw_v2 = cells.verts[base + ve.vb]
+    edge_left_uv = flat_to_uv[base + ve.va].astype(np.int64, copy=False)
+    edge_right_uv = flat_to_uv[base + ve.vb].astype(np.int64, copy=False)
+    edges_dual_area = _triangle_areas_pbc(points, ve.triples, L)
+    edge_gen_triple = ve.triples
+    del base, ve, flat_to_uv
+
+    # Native 3-cell rho_line_inv ingredients (primary generator cells; no
+    # secondary pass). vedge star = incident V-edge length per generator;
+    # delaunay star = generator Delaunay-bond length.
+    gen_volumes = cells.volumes.copy()
+    gen_star_delaunay = np.zeros(n_gen, dtype=float)
+    _gl, _gr = _unique_cell_pairs_3d(cells)
+    if _gl.shape[0] > 0:
+        _dl = np.linalg.norm(min_image_delta(points[_gr] - points[_gl], L),
+                             axis=1)
+        np.add.at(gen_star_delaunay, _gl, _dl)
+        np.add.at(gen_star_delaunay, _gr, _dl)
+    del cells                  # the primary record never coexists with the secondary pass
 
     edges_v1 = wrap_to_box(raw_v1, L)
     delta = min_image_delta(raw_v2 - raw_v1, L)
     edges_v2 = edges_v1 + delta
     lengths = np.linalg.norm(delta, axis=1)
+    del raw_v1, raw_v2, delta
 
     # Drop spurious edges whose two endpoints deduped onto the SAME global
     # V-vertex (true zero-length / degenerate). Poisson: none -> identity.
@@ -550,21 +783,9 @@ def _build_V3(points: np.ndarray, L: float,
     star = _star_lengths_from_edges(n_uv, edge_left_uv, edge_right_uv,
                                     lengths)
 
-    # Native 3-cell rho_line_inv ingredients (primary generator cells; no
-    # secondary pass). vedge star = incident V-edge length per generator;
-    # delaunay star = generator Delaunay-bond length.
-    n_gen = len(cells)
-    gen_volumes = _voropp_cell_volumes(cells)
     gen_star_vedge = np.zeros(n_gen, dtype=float)
     for _c in range(3):
         np.add.at(gen_star_vedge, edge_gen_triple[:, _c], lengths)
-    gen_star_delaunay = np.zeros(n_gen, dtype=float)
-    _gl, _gr = _unique_cell_pairs_3d(cells)
-    if _gl.shape[0] > 0:
-        _dl = np.linalg.norm(min_image_delta(points[_gr] - points[_gl], L),
-                             axis=1)
-        np.add.at(gen_star_delaunay, _gl, _dl)
-        np.add.at(gen_star_delaunay, _gr, _dl)
 
     net = Network3D(L=L, ntype="V", points=uniq_v,
                     edges_v1=edges_v1, edges_v2=edges_v2,
@@ -584,8 +805,8 @@ def _build_V3(points: np.ndarray, L: float,
     n_v_edges = int(lengths.shape[0])
     n_selfloop = int(selfloop.sum())
     net.build_diag = {
-        "build": "pyvoro_vert",
-        "n_vverts_raw": int(offsets[-1]),
+        "build": build_tag,
+        "n_vverts_raw": n_vverts_raw,
         "n_uniq_vverts": int(n_uv),
         "n_v_edges_raw": n_v_edges_raw,
         "n_v_edges": n_v_edges,
@@ -611,37 +832,42 @@ def _delaunay_tets_3d(cells, *, diag: dict | None = None) -> np.ndarray:
     every existing caller (V/D/G) bit-identical (returned tets unchanged
     either way; the counters only feed the C build_diag).
     """
-    tets = set()
+    cells = _as_cells(cells)
+    face_nbr = cells.face_nbr.astype(np.int64, copy=False)
+    N = cells.n_cells
     n_total_vv = 0
     n_degen_vv = 0
-    for ci, cell in enumerate(cells):
-        faces = cell.get("faces", [])
-        v_to_faces: dict = {}
-        for fi, face in enumerate(faces):
-            for v_local in face.get("vertices", []):
-                v_to_faces.setdefault(int(v_local), []).append(fi)
-        for v_local, face_idxs in v_to_faces.items():
-            n_total_vv += 1
-            if len(face_idxs) != 3:
-                n_degen_vv += 1
-                continue
-            n1 = faces[face_idxs[0]].get("adjacent_cell")
-            n2 = faces[face_idxs[1]].get("adjacent_cell")
-            n3 = faces[face_idxs[2]].get("adjacent_cell")
-            if any(x is None or x < 0 for x in (n1, n2, n3)):
-                continue
-            quad = tuple(sorted((ci, int(n1), int(n2), int(n3))))
-            if len(set(quad)) != 4:
-                continue
-            tets.add(quad)
+    quads: List[np.ndarray] = []
+    for c0 in range(0, N, _CHUNK_CELLS):
+        c1 = min(c0 + _CHUNK_CELLS, N)
+        rows = _chunk_face_rows(cells, c0, c1)
+        if rows is None:
+            continue
+        F0, F1, m, face_of, fvs, pos, cell_of_face = rows
+        cell_of = cell_of_face[face_of]
+        order = np.lexsort((face_of, fvs, cell_of))
+        cell_s = cell_of[order]
+        face_s = face_of[order] + F0
+        starts, counts = _run_starts([cell_s, fvs[order]])
+        n_total_vv += int(starts.shape[0])
+        n_degen_vv += int(np.count_nonzero(counts != 3))
+        g = starts[counts == 3]
+        if g.size == 0:
+            continue
+        quad = np.sort(np.stack([cell_s[g], face_nbr[face_s[g]], face_nbr[face_s[g + 1]],
+                                 face_nbr[face_s[g + 2]]], axis=1), axis=1)
+        keep = ((quad[:, 0] >= 0) & (quad[:, 0] < quad[:, 1])
+                & (quad[:, 1] < quad[:, 2]) & (quad[:, 2] < quad[:, 3]))
+        quads.append(quad[keep])
     if diag is not None:
         diag["n_total_vverts"] = int(n_total_vv)
         diag["n_degenerate_vverts"] = int(n_degen_vv)
         diag["frac_degenerate_vverts"] = (
             float(n_degen_vv / n_total_vv) if n_total_vv else 0.0)
-    if not tets:
+    if not quads:
         return np.zeros((0, 4), dtype=np.int64)
-    return np.asarray(sorted(tets), dtype=np.int64)
+    uniq, _ = _unique_rows(np.concatenate(quads, axis=0))
+    return uniq
 
 
 def _tet_centroids_pbc(tets: np.ndarray,
@@ -670,38 +896,38 @@ def _tet_adjacency(tets: np.ndarray, *,
     for them, the spurious-edge count). Both 0 on Poisson; default None
     keeps existing callers bit-identical.
     """
-    if tets.shape[0] == 0:
+    tets = np.asarray(tets, dtype=np.int64)
+    T = int(tets.shape[0])
+    if T == 0:
         if diag is not None:
             diag["n_overshared_tris"] = 0
             diag["n_clique_edges_added"] = 0
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    face_to_tet: dict = {}
-    for ti, tet in enumerate(tets):
-        for omit in range(4):
-            face = tuple(sorted(int(tet[k]) for k in range(4) if k != omit))
-            face_to_tet.setdefault(face, []).append(ti)
-    pairs_set = set()
-    n_overshared = 0
+    tri = np.sort(np.concatenate([tets[:, [1, 2, 3]], tets[:, [0, 2, 3]],
+                                  tets[:, [0, 1, 3]], tets[:, [0, 1, 2]]], axis=0), axis=1)
+    tid = np.tile(np.arange(T, dtype=np.int64), 4)
+    order = np.lexsort((tid, tri[:, 2], tri[:, 1], tri[:, 0]))
+    tri_s = tri[order]
+    tid_s = tid[order]
+    del tri, tid, order
+    starts, counts = _run_starts([tri_s[:, 0], tri_s[:, 1], tri_s[:, 2]])
+    two = starts[counts == 2]
+    pairs = [np.stack([tid_s[two], tid_s[two + 1]], axis=1)]
+    over = np.flatnonzero(counts > 2)
     n_clique_added = 0
-    for tris in face_to_tet.values():
-        if len(tris) == 2:
-            t0, t1 = sorted(tris)
-            pairs_set.add((t0, t1))
-        elif len(tris) > 2:
-            n_overshared += 1
-            tris_sorted = sorted(tris)
-            for i in range(len(tris_sorted)):
-                for j in range(i + 1, len(tris_sorted)):
-                    pairs_set.add((tris_sorted[i], tris_sorted[j]))
-            m = len(tris_sorted)
-            n_clique_added += m * (m - 1) // 2
+    for s0, c in zip(starts[over], counts[over]):
+        ids = np.sort(tid_s[s0:s0 + c])
+        ii, jj = np.triu_indices(int(c), k=1)
+        pairs.append(np.stack([ids[ii], ids[jj]], axis=1))
+        n_clique_added += int(c) * (int(c) - 1) // 2
     if diag is not None:
-        diag["n_overshared_tris"] = int(n_overshared)
+        diag["n_overshared_tris"] = int(over.shape[0])
         diag["n_clique_edges_added"] = int(n_clique_added)
-    if not pairs_set:
+    allp = np.concatenate(pairs, axis=0)
+    if allp.shape[0] == 0:
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
-    arr = np.asarray(sorted(pairs_set), dtype=np.int64)
-    return arr[:, 0], arr[:, 1]
+    uniq, _ = _unique_rows(allp)
+    return uniq[:, 0].copy(), uniq[:, 1].copy()
 
 
 def _build_C3(points: np.ndarray, L: float,
@@ -712,8 +938,9 @@ def _build_C3(points: np.ndarray, L: float,
     # check (TilingError).
     _dtet_diag: dict = {}
     _adj_diag: dict = {}
-    cells = _voropp_compute_3d(points, L)
+    cells = compute_cells_3d(points, L, keep_verts=False)
     tets = _delaunay_tets_3d(cells, diag=_dtet_diag)
+    del cells                  # the primary record never coexists with the secondary pass
     centroids = _tet_centroids_pbc(tets, points, L)
 
     left, right = _tet_adjacency(tets, diag=_adj_diag)

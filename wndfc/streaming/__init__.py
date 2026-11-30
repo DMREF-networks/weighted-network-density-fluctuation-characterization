@@ -15,6 +15,15 @@ except ImportError as _exc:
     _import_error_3d = _exc
     AVAILABLE = False
 
+# Full-cell CSR pass (3D primary).  Its own flag: an extension compiled before
+# this entry point existed still serves the volumes.
+try:
+    from ._streaming import stream_cells_csr_periodic as _impl3d_cells
+    AVAILABLE_CELLS = True and not _NO_STREAM
+except ImportError as _exc:
+    _import_error_3d_cells = _exc
+    AVAILABLE_CELLS = False
+
 try:
     from ._streaming_2d import stream_network_periodic_2d as _impl2d
     AVAILABLE_2D = True and not _NO_STREAM
@@ -39,6 +48,25 @@ def stream_volumes_periodic(points, L, n_blocks=0):
     return _impl3d(pts, float(L), int(n_blocks))
 
 
+def stream_cells_periodic_3d(points, L, n_blocks):
+    """Stream the full periodic 3D Voronoi tessellation as CSR arrays.
+
+    Returns ``(volumes, vert_ptr, verts, face_ptr, face_nbr, fv_ptr, fv,
+    n_done)``; layout in ``streaming_helper.hpp``.  ``n_blocks`` is the voro++
+    block count per axis.
+    """
+    if not AVAILABLE_CELLS:
+        raise RuntimeError(
+            "wndfc.streaming._streaming lacks stream_cells_csr_periodic "
+            "(not built, or built from an older source). Run "
+            "`python wndfc/streaming/setup.py build_ext --inplace`. "
+            "Original ImportError: " + repr(_import_error_3d_cells))
+    pts = np.ascontiguousarray(points, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 3:
+        raise ValueError("points must be (N, 3)")
+    return _impl3d_cells(pts, float(L), int(n_blocks))
+
+
 def stream_network_periodic_2d(points, L, n_blocks=0, initial_capacity=0):
     """Stream the 2D periodic Voronoi tessellation directly from voro++.
 
@@ -61,5 +89,6 @@ def stream_network_periodic_2d(points, L, n_blocks=0, initial_capacity=0):
 
 __all__ = [
     "stream_volumes_periodic", "AVAILABLE",
+    "stream_cells_periodic_3d", "AVAILABLE_CELLS",
     "stream_network_periodic_2d", "AVAILABLE_2D",
 ]
