@@ -12,17 +12,46 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 
 ## Setup
 
-**Local install:**
-Requires Python 3.9–3.10 (the ceiling comes from `pyvoro==1.3.2`, whose sdist doesn't build on 3.11+; `wndfc` itself is fine on newer Pythons) and a C++ compiler. If your Python is newer, create an environment or use the Docker route below.
+**Recommended:** use the Docker route [below](#docker). If you are developing, then [install from source](#local-install).
+
+### Local install
+
+Requires Python 3.9–3.10 (the ceiling comes from `pyvoro==1.3.2`, whose sdist doesn't build on 3.11+; `wndfc` itself is fine on newer Pythons) and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`).
+
+
 ```sh
 git clone https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization.git
 cd weighted-network-density-fluctuation-characterization
-python -m venv .venv && . .venv/bin/activate    # Windows: .venv\Scripts\activate
+```
+
+Create a Python 3.10 environment with the lines for your system (skip the first line of each if 3.10 is already installed):
+```sh
+# Windows
+winget install Python.Python.3.10
+py -3.10 -m venv .venv
+.venv\Scripts\activate
+
+# Mac
+brew install python@3.10
+python3.10 -m venv .venv && source .venv/bin/activate
+
+# Linux, where the dist offers 3.10
+sudo apt install python3.10 python3.10-venv
+python3.10 -m venv .venv && source .venv/bin/activate
+
+# Linux otherwise
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv --python 3.10 --seed .venv && source .venv/bin/activate # from a new terminal
+```
+
+Then install and check:
+```sh
 pip install -e ".[test,figures]"                # extras: pytest + matplotlib for figures/
 python -m pytest tests -q                       # verifies the build (~3 min)
 ```
 
-**Docker:**
+### Docker
+
 Easiest route if you just want to run the code or reproduce the paper's results — pinned Python 3.10 and locked dependencies, no local build. Use the local install if you're developing.
 ```sh
 docker build -t wndfc .                         # ~5 min; builds pyvoro
