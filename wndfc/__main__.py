@@ -40,7 +40,7 @@ def _parse_args(argv=None):
                      help="N_SIDE^d lattice with uniform shifts in [-a/2, a/2)^d (a from --url-a)")
     src.add_argument("--hip", type=int, default=None, metavar="N_TARGET",
                      help="2D hyperplane-intersection process with E[N] >= N_TARGET (M from --hip-m)")
-    p.add_argument("--url-a", type=float, default=0.0, help="URL displacement amplitude (default 0)")
+    p.add_argument("--url-a", type=float, default=1.0, help="URL displacement amplitude (default 1)")
     p.add_argument("--hip-m", type=int, default=None, metavar="M", help="HIP line count (overrides --hip)")
     p.add_argument("--dim", type=int, default=2, choices=[2, 3])
     p.add_argument("-L", "--box-size", type=float, default=None, help="periodic box side")

@@ -13,13 +13,13 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 ## Setup
 
 **Local install:**
-Requires Python 3.9–3.10 (the ceiling comes from `pyvoro==1.3.2`, whose sdist doesn't build on 3.11+; `wndfc` itself is fine on newer Pythons) and a C++ compiler.
+Requires Python 3.9–3.10 (the ceiling comes from `pyvoro==1.3.2`, whose sdist doesn't build on 3.11+; `wndfc` itself is fine on newer Pythons) and a C++ compiler. If your Python is newer, create an environment or use the Docker route below.
 ```sh
 git clone https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization.git
 cd weighted-network-density-fluctuation-characterization
 python -m venv .venv && . .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -e ".[test,figures]"                # extras: pytest + matplotlib for figures/
-python -m pytest tests -q                       # verifies the build (~1 min)
+python -m pytest tests -q                       # verifies the build (~3 min)
 ```
 
 **Docker:**
@@ -29,13 +29,13 @@ docker build -t wndfc .                         # ~5 min; builds pyvoro
 docker run --rm wndfc                           # no command → runs the test suite
 # mount /out so results survive --rm
 docker run --rm -v "$PWD/out:/out" wndfc wndfc \
-    --poisson 1600 -L 40 --ntype D --weight length_power --theta 2 \
+    --poisson 1600 -L 40 --ntype D --weight length_power --zeta 2 \
     --kmax 30 --out /out/run.npz
 ```
 
 ### Performance extras
 
-**Cython streaming extension:** Auto-enabled when built; speeds up large $N$. Set `WNDFC_NO_STREAM=1` to disable.
+**Cython streaming extension:** Speed and memory reduction (up to ~95%) by computing Voronoi cells one at a time and storing them in flat arrays. Auto-enabled when built. Needs a C++ compiler. Set `WNDFC_NO_STREAM=1` to disable. Rebuild after upgrading.
 ```sh
 pip install -e ".[streaming]"
 python wndfc/streaming/setup.py build_ext --inplace
@@ -213,7 +213,7 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 | Flag | Input |
 |---|---|
 | `--poisson N` | `N` uniform points in `[0, L)^d`. |
-| `--url N_SIDE` | `N_SIDE^d` perturbed lattice (`--url-a FLOAT` shift amplitude, default `0`). |
+| `--url N_SIDE` | `N_SIDE^d` perturbed lattice (`--url-a FLOAT` shift amplitude, default `1`). |
 | `--hip N_TARGET` | 2D hyperplane intersections with `E[N] >= N_TARGET` (`--hip-m M` sets the exact line count; `wndfc.hip_m_for_target_n` picks `M` for a target `N`). |
 | `--load-file FILE` | Point coordinates from text/CSV or `.npy`. |
 | `--load-packing DIR` | 2D packing directory (`positions.dat`, `latticeVectors.dat`/`boxSize.dat`, optional radii/scalars/edges). |
@@ -232,7 +232,7 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 | `--contact-tol FLOAT` | `0.001` | Relative contact-gap diagnostic threshold. |
 | `--seed INT` | `0` | RNG seed for generators and window sampling. |
 | `--weight TOKEN` | `length_power` | Weight token (see table above). |
-| `--theta FLOAT` | `1.0` | Exponent for `length_power`. |
+| `--zeta FLOAT` | `1.0` | Exponent for `length_power` (`w_eff=ell^\zeta`). Alias `--theta`; Python API and metadata denote this `theta`. |
 | `--kmax FLOAT` | `200` (2D) / `20` (3D) | Wavenumber cutoff `\|k\| <= kmax`. |
 | `--bin-spacing FLOAT` | `2*pi / L` | Radial shell width. |
 | `--shell-mode {width,exact}` | `width` | Fixed-width bins or exact reciprocal lattice shells. |
@@ -268,18 +268,30 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 - **Identity & grid:** `gauge`, `d`, `L`, `V`, `N_ell`, `gen`, `tess`, `scheme`, `theta`, `seed`, `ens`, `code_version`, `cell`, `dk`, `k_max`, `n_bins`, `shell_mode`
 - **Sums & diagnostics:** `sum_wl`, `sum_w2l`, `sum_w2l2`, `sum_w2l3`, `sum_w2l_kmax`, `vertex_wedge_sum`, `rho_w_emp`, `source`, `chi_backend`, `network_source`, `c_area_mode`, `phi`, `contact_stats`, `sigma2`, `h_ell`
 
+## Figures
+
+`figures/` holds examples for figure generation; each script reads results written with `--out-root` and plots them. The docstring of each script lists the `wndfc` commands to generate necessary data.
+
+```sh
+# Example: generate three datasets, then plot them
+for W in "length_power --zeta 1" dual_diamond_planar d2_ring; do
+  wndfc --poisson 2500 -L 50 --ntype D --weight $W --kmax 10 --seed 1 --out-root data/fig13
+done
+python figures/fig13_d2.py data/fig13
+```
+
 ## Citation
 
 If you use this code, please cite:
 
-> Copeland and Maher, "Quantification of density fluctuations in weighted networks across length scales and generation of hyperuniform network structures," in preparation (2026).
+> Copeland and Maher, "Quantification of density fluctuations in weighted networks across length scales and the design of strongly hyperuniform network structures," submitted to Physical Review E (2026).
 
 ```bibtex
 @unpublished{copeland2026weighted,
   title  = {Quantification of density fluctuations in weighted networks across length scales and generation of hyperuniform network structures},
   author = {Copeland, Leon and Maher, Charles},
   year   = {2026},
-  note   = {In preparation}
+  note   = {Submitted to Physical Review E}
 }
 ```
 

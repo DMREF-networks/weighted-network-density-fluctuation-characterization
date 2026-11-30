@@ -6,7 +6,9 @@ per-mode empirical self), ``parseval_sigma2(chi, R_grid, dim)`` has no
 until that API is present.
 
   1. self tail:      k chi_self(k) -> 2 C_d lambda <w^2 ell>_kmax at the top shells;
-                     total/self -> 1 there (theta >= 1; V theta=0 excluded, see triage)
+                     total/self -> 1 there (theta >= 1; at theta = 0 the 1/ell weight sits on the
+                     shortest edges and the distinct part decays slowly, total/self ~ 1.1 at
+                     kmax = 20-30; for V, p(ell -> 0) > 0, so <1/ell> also grows like ln kmax)
   2. sum rule (0):   chi_self(k_min) ~ lambda <w^2 ell^2>   (sinc^2 -> 1)
   3. small R:        direct sigma^2 == exact comparator (close-pair + self) at any R
   4. Parseval:       bridge(chi_bare) vs direct sigma^2, and exact linearity in the gauge
