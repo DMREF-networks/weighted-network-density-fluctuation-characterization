@@ -45,8 +45,11 @@ class ChiEll2D:
         return self.chi_ell - self.chi_self
 
 
-def _reciprocal_lattice(L, kmax: float) -> Tuple[np.ndarray, np.ndarray]:
-    """Reciprocal-lattice vectors with 0 < |k| <= kmax (square box or Cell)."""
+def reciprocal_lattice(L, kmax: float) -> Tuple[np.ndarray, np.ndarray]:
+    """``(kvecs, kmags)``: the reciprocal-lattice vectors of the periodic box with
+    0 < |k| <= kmax, shape (n_k, 2), and their norms (n_k,).  Both k and -k are
+    included.  ``L`` is the square box side (k = 2 pi n / L) or a ``pbc.Cell``
+    (k = n @ B, B = 2 pi (A^-1)^T for a sheared cell)."""
     if isinstance(L, Cell):
         if not L.is_square:
             return _reciprocal_lattice_cell(L, kmax)
@@ -62,6 +65,9 @@ def _reciprocal_lattice(L, kmax: float) -> Tuple[np.ndarray, np.ndarray]:
     kmag = np.linalg.norm(kvecs, axis=1)
     cut = kmag <= kmax
     return kvecs[cut], kmag[cut]
+
+
+_reciprocal_lattice = reciprocal_lattice          # private alias: internal callers and tests
 
 
 def _reciprocal_lattice_cell(cell: Cell, kmax: float) -> Tuple[np.ndarray, np.ndarray]:

@@ -91,7 +91,10 @@ def _k_tiles_3d(L: float, kmax: float, rows_per_tile: int):
             yield kv[cut], km[cut]
 
 
-def _reciprocal_lattice_3d(L: float, kmax: float) -> Tuple[np.ndarray, np.ndarray]:
+def reciprocal_lattice_3d(L: float, kmax: float) -> Tuple[np.ndarray, np.ndarray]:
+    """``(kvecs, kmags)``: the reciprocal-lattice vectors k = 2 pi n / L of the cubic
+    box with 0 < |k| <= kmax, shape (n_k, 3), and their norms (n_k,).  Both k and -k
+    are included.  Cubic boxes only."""
     dk = 2.0 * np.pi / L
     n_max = int(np.ceil(kmax / dk)) + 1
     n_axis = np.arange(-n_max, n_max + 1)
@@ -102,6 +105,9 @@ def _reciprocal_lattice_3d(L: float, kmax: float) -> Tuple[np.ndarray, np.ndarra
     kmag = np.linalg.norm(kvecs, axis=1)
     cut = kmag <= kmax
     return kvecs[cut], kmag[cut]
+
+
+_reciprocal_lattice_3d = reciprocal_lattice_3d    # private alias: internal callers
 
 
 def compute_chi_ell_3d(net: Network3D, weights: np.ndarray, *,
