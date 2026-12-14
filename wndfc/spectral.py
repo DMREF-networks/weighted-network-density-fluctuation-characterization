@@ -125,10 +125,21 @@ def _exact_shell_bin(kmags: np.ndarray, values: np.ndarray, dk: float):
     return k_means[order], v_means[order], counts[order]
 
 
-def _bin(kmags, values, dk, shell_mode):
+def shell_bin(kmags: np.ndarray, values: np.ndarray, dk: float,
+              shell_mode: str = "width") -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(k_mean, value_mean, counts)`` per radial shell, sorted by k_mean: the mean
+    |k|, the mean of the per-mode ``values`` and the number of modes in each shell.
+    ``shell_mode="width"``: bins floor(|k| / dk) of width ``dk``.  ``"exact"``: one
+    bin per lattice shell |n|^2 = (|k| / dk)^2, exact on square and cubic boxes with
+    dk = 2 pi / L.  Empty input gives three empty arrays."""
+    if shell_mode not in ("width", "exact"):
+        raise ValueError(f"shell_mode={shell_mode!r}; expected 'width' or 'exact'")
     if shell_mode == "exact":
         return _exact_shell_bin(kmags, values, dk)
     return _shell_bin(kmags, values, dk)
+
+
+_bin = shell_bin                                   # private alias: internal callers (spectral, spectral_3d)
 
 
 def chi_ell_modes(net: Network2D, weights: np.ndarray, kvecs: np.ndarray, *,

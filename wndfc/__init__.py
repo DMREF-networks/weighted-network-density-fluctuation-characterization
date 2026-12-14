@@ -17,7 +17,7 @@ from .loaders import load_points_2d, load_points_3d, load_packing, load_lattice,
 from .weight_names import WEIGHTS, SCHEME, WEIGHT_ALIASES, weight_tag, dir_tag, resolve_weight
 from .weights import compute_weights
 from .weights_3d import compute_weights_3d
-from .spectral import ChiEll2D, chi_ell_modes, compute_chi_ell, reciprocal_lattice
+from .spectral import ChiEll2D, chi_ell_modes, compute_chi_ell, reciprocal_lattice, shell_bin
 from .spectral_3d import ChiEll3D, compute_chi_ell_3d, reciprocal_lattice_3d
 from .variance import Sigma2Result, compute_sigma2
 from .variance_3d import Sigma2Result3D, compute_sigma2_3d
@@ -41,7 +41,7 @@ __all__ = [
     "build_from_graph", "voronoi_cells_general",
     "WEIGHTS", "SCHEME", "WEIGHT_ALIASES", "weight_tag", "dir_tag", "resolve_weight",
     "compute_weights", "compute_weights_3d",
-    "ChiEll2D", "chi_ell_modes", "compute_chi_ell", "reciprocal_lattice",
+    "ChiEll2D", "chi_ell_modes", "compute_chi_ell", "reciprocal_lattice", "shell_bin",
     "ChiEll3D", "compute_chi_ell_3d", "reciprocal_lattice_3d",
     "Sigma2Result", "compute_sigma2", "Sigma2Result3D", "compute_sigma2_3d",
     "parseval_sigma2",
