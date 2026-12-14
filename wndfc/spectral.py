@@ -144,7 +144,9 @@ _bin = shell_bin                                   # private alias: internal cal
 
 def chi_ell_modes(net: Network2D, weights: np.ndarray, kvecs: np.ndarray, *,
                   chunk_size: int = 1024) -> np.ndarray:
-    """Complex amplitude A(k) at explicit k-vectors (n_k, 2), unnormalized."""
+    """Complex amplitude A(k) = sum_e w_e sinc(k . d_e / 2) exp(i k . m_e) at explicit
+    k-vectors, unnormalized (|A|^2 / V is the per-mode chi).  Dimension-free: a
+    ``Network2D`` with ``kvecs`` (n_k, 2) or a ``Network3D`` with ``kvecs`` (n_k, 3)."""
     weights = np.asarray(weights, dtype=float)
     if weights.shape[0] != net.n_edges:
         raise ValueError(f"weights length {weights.shape[0]} != n_edges {net.n_edges}")

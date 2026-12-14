@@ -260,3 +260,17 @@ def test_ring_assembly_dipoles():
     assert pv.shape == (net.points.shape[0], 2)
     assert np.isclose(np.sqrt((pv ** 2).sum(1).mean()), meta["pv_rms"], rtol=1e-12, atol=0)
     assert np.isclose(np.abs(pv).max(), meta["pv_max"], rtol=1e-12, atol=0)
+
+
+def test_chi_ell_modes_3d():
+    L, kmax = 4.0, 6.0
+    net = build_network_3d(poisson_3d(64, L, seed=1), L, "D")
+    w = net.edges_lengths
+    kv, km = reciprocal_lattice_3d(L, kmax)
+    a = chi_ell_modes(net, w, kv)
+    assert a.shape == (km.size,) and np.iscomplexobj(a)
+    per_mode = (a.real ** 2 + a.imag ** 2) / net.V
+    chi = compute_chi_ell_3d(net, w, kmax=kmax)
+    k, v, counts = shell_bin(km, per_mode, default_dk(L))
+    assert np.array_equal(counts, chi.counts) and np.array_equal(k, chi.k)
+    assert np.allclose(v, chi.chi_ell, rtol=1e-12, atol=0)
