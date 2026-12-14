@@ -125,8 +125,14 @@ class Network2D:
         n_v = len(keys)
         return 2.0 * self.n_edges / n_v if n_v > 0 else 0.0
 
-
-def _voropp_compute(points: np.ndarray, L: float):
+def voronoi_cells_2d(points: np.ndarray, L: float):
+    """The periodic Voronoi cells of ``points`` in the square box of side ``L``, from
+    voro++ through pyvoro: a list with one dict per point, in input order, with
+    ``vertices`` (cell corners, unwrapped around the point), ``faces`` (each with
+    ``adjacent_cell`` and the two ``vertices`` indices of that side), ``volume`` (the
+    cell area), ``original`` and ``adjacency``.  Points must be distinct (see
+    ``dedup_points_2d``).  The slab half-height is 0.5, or half the mean spacing when
+    the spacing is below 0.5."""
     import pyvoro
 
     n = int(points.shape[0])
@@ -145,6 +151,8 @@ def _voropp_compute(points: np.ndarray, L: float):
         **kw,
     )
 
+
+_voropp_compute = voronoi_cells_2d                 # private alias: internal callers and tests
 
 def _polygon_area(verts: np.ndarray) -> float:
     if verts.shape[0] < 3:
@@ -288,9 +296,8 @@ def _stream_unique_pairs(points: np.ndarray, L: float):
     return (areas, left[order], right[order], dual[order],
             v1k[order], v2k[order])
 
-
-def _dedup_points_2d(points: np.ndarray, L: CellLike, decimals: int = 6,
-                     eps: float | None = None):
+def dedup_points_2d(points: np.ndarray, L: CellLike, decimals: int = 6,
+                    eps: float | None = None):
     """Wrap into the box and dedupe near-coincident points (2 stages).
 
     voro++ aborts ("Duplicate:") when two input particles share a block at
@@ -399,6 +406,9 @@ def _dedup_points_2d(points: np.ndarray, L: CellLike, decimals: int = 6,
         if first[c] < 0:
             first[c] = i
     return pts1[first], inv2[inv1].astype(np.int64, copy=False)
+
+
+_dedup_points_2d = dedup_points_2d                 # private alias: internal callers
 
 
 def _stream_cell_areas_2d(points: np.ndarray, L: float):
