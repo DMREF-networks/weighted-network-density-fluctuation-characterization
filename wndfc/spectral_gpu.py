@@ -4,7 +4,9 @@ from __future__ import annotations
 from .spectral import _bin_accumulate, _bin_finalize
 
 
-def _import_cupy():
+def import_cupy():
+    """The ``cupy`` module, checked for a working CUDA device.  Raises RuntimeError
+    with the reason when CuPy is not installed or no device answers."""
     try:
         import cupy as cp
     except ImportError as exc:
@@ -16,6 +18,18 @@ def _import_cupy():
     except Exception as exc:
         raise RuntimeError("backend='cupy' requires a working CUDA device: " + str(exc)) from exc
     return cp
+
+
+_import_cupy = import_cupy                         # private alias: internal callers and tests
+
+
+def cupy_available() -> bool:
+    """True when ``import_cupy()`` succeeds: CuPy is installed and a CUDA device answers."""
+    try:
+        _import_cupy()
+    except RuntimeError:
+        return False
+    return True
 
 
 def _dot(kv, x):

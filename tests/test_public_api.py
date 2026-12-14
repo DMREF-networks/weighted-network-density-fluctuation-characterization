@@ -16,7 +16,7 @@ from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,    
                            dedup_points_2d, voronoi_cells_2d)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
-from wndfc import pipeline                                                              # noqa: E402
+from wndfc import pipeline, spectral_gpu                                                # noqa: E402
 from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
@@ -239,3 +239,12 @@ def test_build_once(ntype, weight, dim):
     assert np.array_equal(net.edges_v1, net_ref.edges_v1) and np.array_equal(net.edges_v2, net_ref.edges_v2)
     if info["tiling_resid"] is not None:
         assert abs(w.sum() / L ** dim - 1.0) <= pipeline.TILING_TOL
+
+
+def test_cupy_probe():
+    assert spectral_gpu.import_cupy is spectral_gpu._import_cupy
+    if spectral_gpu.cupy_available():
+        assert spectral_gpu.import_cupy().__name__ == "cupy"
+    else:
+        with pytest.raises(RuntimeError, match="backend='cupy' requires"):
+            spectral_gpu.import_cupy()
