@@ -40,8 +40,9 @@ from .pbc import min_image_delta
 from .planar_dual import face_polygons
 
 
-def _tri_moments(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Signed area, first and second moment of the triangles (0, a, b); the
+def triangle_moments(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(A, M1, M2)`` of the triangles (0, a, b), ``a`` and ``b`` (n, 2): signed area
+    (n,), first moment int x dA (n, 2) and second moment int x x^T dA (n, 2, 2); the
     moments carry the sign of the area, so a fan of a closed polygon sums exactly."""
     A = 0.5 * (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])
     M1 = (A / 3.0)[:, None] * (a + b)
@@ -49,6 +50,9 @@ def _tri_moments(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, 
     M2 = (A / 6.0)[:, None, None] * (np.einsum("ni,nj->nij", a, a) + np.einsum("ni,nj->nij", b, b)
                                      + 0.5 * (ab + ab.transpose(0, 2, 1)))
     return A, M1, M2
+
+
+_tri_moments = triangle_moments                    # private alias: internal callers
 
 
 def bary_cell_moments(net: Network2D) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -140,10 +144,12 @@ def _solve_shares(u: np.ndarray, d: np.ndarray, s0: np.ndarray, A_v: float,
     return s, np.concatenate([[A_v - s.sum()], target - C.T @ s])
 
 
-def _ring_assembly(net: Network2D, A: np.ndarray, c_rel: np.ndarray, M2: np.ndarray,
-                   prior: Callable[[int, np.ndarray, np.ndarray], np.ndarray],
-                   extra: Dict) -> Tuple[np.ndarray, Dict]:
-    """Shares on every vertex's ring assembled into w_eff.  ``prior(v, es, inc)`` is the
+def ring_assembly(net: Network2D, A: np.ndarray, c_rel: np.ndarray, M2: np.ndarray,
+                  prior: Callable[[int, np.ndarray, np.ndarray], np.ndarray],
+                  extra: Dict) -> Tuple[np.ndarray, Dict]:
+    """Shares on every vertex's ring assembled into w_eff.  ``A`` (n_v,), ``c_rel``
+    (n_v, 2) and ``M2`` (n_v, 2, 2) are the area, centroid offset and second moment
+    of each vertex's cell about the vertex; ``prior(v, es, inc)`` is the
     reference split of ``A[v]`` over the edges ``es`` (``inc`` = v's own edges).
     Returns ``(W, meta)``: tiling residual, negative-weight fraction, fallback
     counters, ``extra``, residual dipole rms / max, relative second-moment residual
@@ -190,6 +196,9 @@ def _ring_assembly(net: Network2D, A: np.ndarray, c_rel: np.ndarray, M2: np.ndar
         "m2_resid_rel_max": float(m2_rel.max()),
     }
     return W, meta
+
+
+_ring_assembly = ring_assembly                     # private alias: internal callers
 
 
 def d2_ring(net: Network2D, *, diag_out: Optional[dict] = None) -> np.ndarray:

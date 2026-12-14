@@ -20,7 +20,7 @@ from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_ch
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
                                _reciprocal_lattice_3d)
-from wndfc import network_3d, planar_dual, volumetric_dual_3d                           # noqa: E402
+from wndfc import moment_weights, network_3d, planar_dual, volumetric_dual_3d           # noqa: E402
 from wndfc.variance import _disk_segment_clip, disk_segment_clip                        # noqa: E402
 
 def test_reciprocal_lattice_aliases():
@@ -191,3 +191,36 @@ def test_cell_walk_3d():
 
     starts, counts = network_3d.run_starts([np.array([1, 1, 2, 3, 3, 3]), np.array([0, 0, 0, 0, 1, 1])])
     assert starts.tolist() == [0, 2, 3, 4] and counts.tolist() == [2, 1, 1, 2]
+
+
+def _d2_prior(half_kite):
+    def prior(v, es, inc):
+        s0 = np.zeros(es.size)
+        own = np.isin(es, inc)
+        s0[own] = half_kite[es[own]]
+        return s0
+    return prior
+
+
+def test_moment_weights_aliases():
+    assert moment_weights.triangle_moments is moment_weights._tri_moments
+    assert moment_weights.ring_assembly is moment_weights._ring_assembly
+
+
+def test_triangle_moments():
+    a, b = np.array([[1.0, 0.0]]), np.array([[0.0, 1.0]])
+    A, M1, M2 = moment_weights.triangle_moments(a, b)
+    assert np.allclose(A, [0.5])
+    assert np.allclose(M1, [[1.0 / 6.0, 1.0 / 6.0]])
+    assert np.allclose(M2, [[[1.0 / 12.0, 1.0 / 24.0], [1.0 / 24.0, 1.0 / 12.0]]])
+    A_r, M1_r, M2_r = moment_weights.triangle_moments(b, a)          # reversed orientation: all signs flip
+    assert np.allclose(A_r, -A) and np.allclose(M1_r, -M1) and np.allclose(M2_r, -M2)
+
+
+def test_ring_assembly_gives_d2_ring():
+    L = 10.0
+    net = build_network(poisson_2d(100, L, seed=1), L, "D")
+    A, c_rel, M2, half_kite = moment_weights.bary_cell_moments(net)
+    W, meta = moment_weights.ring_assembly(net, A, c_rel, M2, _d2_prior(half_kite), extra={})
+    assert np.array_equal(W, moment_weights.d2_ring(net))
+    assert abs(meta["tiling_resid"]) < 1e-10
