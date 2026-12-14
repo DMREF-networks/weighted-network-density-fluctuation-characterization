@@ -20,6 +20,7 @@ from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_ch
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
                                _reciprocal_lattice_3d)
+from wndfc import planar_dual                                                           # noqa: E402
 
 
 def test_reciprocal_lattice_aliases():
@@ -117,3 +118,30 @@ def test_voronoi_cells_2d():
     assert len(cells) == 100
     assert np.isclose(areas.sum(), L * L)
     assert np.array_equal(areas, build_network(pts, L, "D").cell_areas)
+
+
+def test_planar_dual_aliases():
+    for name in ("build_half_edges", "cyclic_neighbor_lists", "face_walk", "lift_face_verts"):
+        assert getattr(planar_dual, name) is getattr(planar_dual, "_" + name)
+
+
+@pytest.mark.parametrize("ntype", ["D", "G", "C", "V"])
+def test_half_edge_faces(ntype):
+    L = 10.0
+    net = build_network(poisson_2d(100, L, seed=1), L, ntype)
+    he_tail, he_head, he_shift, he_twin = planar_dual.build_half_edges(net)
+    adj = planar_dual.cyclic_neighbor_lists(net, he_tail, he_head)
+    face_id, faces = planar_dual.face_walk(he_tail, he_head, he_shift, he_twin, *adj)
+
+    assert he_tail.shape == (2 * net.n_edges,)
+    assert np.array_equal(he_twin[he_twin], np.arange(2 * net.n_edges))
+    assert net.points.shape[0] - net.n_edges + len(faces) == 0
+    assert not any(f["is_homology"] for f in faces)
+
+    areas = []
+    for f in faces:
+        v = planar_dual.lift_face_verts(net.points, f["half_edges"], he_tail, he_shift, net.cell_like)
+        x, y = v[:, 0], v[:, 1]
+        areas.append(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+    assert np.isclose(sum(areas), L * L)
+    assert np.allclose(areas, planar_dual.face_polygons(net)["area"])

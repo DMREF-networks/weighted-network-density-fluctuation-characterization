@@ -154,6 +154,7 @@ def voronoi_cells_2d(points: np.ndarray, L: float):
 
 _voropp_compute = voronoi_cells_2d                 # private alias: internal callers and tests
 
+
 def _polygon_area(verts: np.ndarray) -> float:
     if verts.shape[0] < 3:
         return 0.0

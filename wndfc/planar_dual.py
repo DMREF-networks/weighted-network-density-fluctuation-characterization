@@ -32,7 +32,7 @@ from .pbc import (CellLike, cell_volume, image_shift, min_image_delta,
                   shift_vectors, wrap_to_box)
 
 
-def _build_half_edges(net: Network2D):
+def build_half_edges(net: Network2D):
     """Build the directed half-edge arrays from a Network2D.
 
     Returns
@@ -62,9 +62,17 @@ def _build_half_edges(net: Network2D):
     return he_tail, he_head, he_shift, he_twin
 
 
-def _cyclic_neighbor_lists(net: Network2D, he_tail: np.ndarray,
+_build_half_edges = build_half_edges            # private alias: internal callers and tests
+
+
+def cyclic_neighbor_lists(net: Network2D, he_tail: np.ndarray,
                            he_head: np.ndarray):
-    """For each vertex v, sort outgoing half-edges by angle of (head - tail)."""
+    """For each vertex v, sort outgoing half-edges by angle of (head - tail).
+
+    Returns ``adj_start`` (V + 1,): vertex v's half-edges are
+    ``adj_he[adj_start[v]:adj_start[v + 1]]``, counter-clockwise; ``adj_he``
+    (2E,) the half-edge ids in that order; ``adj_inv`` (2E,) the position of
+    each half-edge within its tail vertex's slice."""
     V = net.points.shape[0]
     L = net.cell_like
     nh = he_tail.shape[0]
@@ -85,7 +93,10 @@ def _cyclic_neighbor_lists(net: Network2D, he_tail: np.ndarray,
     return adj_start, adj_he, adj_local_pos
 
 
-def _face_walk(he_tail: np.ndarray, he_head: np.ndarray,
+_cyclic_neighbor_lists = cyclic_neighbor_lists                  # private alias: internal callers and tests
+
+
+def face_walk(he_tail: np.ndarray, he_head: np.ndarray,
                he_shift: np.ndarray, he_twin: np.ndarray,
                adj_start: np.ndarray, adj_he: np.ndarray,
                adj_inv: np.ndarray):
@@ -127,7 +138,10 @@ def _face_walk(he_tail: np.ndarray, he_head: np.ndarray,
     return face_id, faces
 
 
-def _lift_face_verts(pts: np.ndarray, hes: np.ndarray,
+_face_walk = face_walk                  # private alias: internal callers and tests
+
+
+def lift_face_verts(pts: np.ndarray, hes: np.ndarray,
                      he_tail: np.ndarray, he_shift: np.ndarray,
                      L: CellLike) -> np.ndarray:
     """Lift one face cycle into the universal cover.
@@ -148,6 +162,9 @@ def _lift_face_verts(pts: np.ndarray, hes: np.ndarray,
         cum_shift += shift_vectors(he_shift[h_prev].astype(float), L)
         verts[k] = pts[he_tail[hes[k]]] + cum_shift
     return verts
+
+
+_lift_face_verts = lift_face_verts                  # private alias: internal callers and tests
 
 
 def _face_geometry(net: Network2D, faces: List[Dict],
