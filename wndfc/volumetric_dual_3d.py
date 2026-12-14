@@ -67,7 +67,8 @@ from .pbc import min_image_delta
 # Outward-CCW face orientations of a positively-oriented tet (g_0, g_1,
 # g_2, g_3): each tuple lists the 3 face-vertex tet-local indices in
 # their outward-CCW boundary order. Face F_k omits vertex k.
-_TET_FACES_POS = ((1, 3, 2), (0, 2, 3), (0, 3, 1), (0, 1, 2))
+TET_FACES = ((1, 3, 2), (0, 2, 3), (0, 3, 1), (0, 1, 2))
+_TET_FACES_POS = TET_FACES                         # private alias: internal callers
 
 
 def _signed_tet_vol(p0, p1, p2, p3) -> float:
@@ -1172,7 +1173,12 @@ def _lift_tet(pts: np.ndarray, tet: np.ndarray, L: float) -> np.ndarray:
     return p_un
 
 
-def _empty_result() -> Dict:
+def empty_result() -> Dict:
+    """The result dict of a walk over no tetrahedra: an empty ``per_edge_weight``
+    and zero sums, with the same keys as a full result."""
     return dict(per_edge_weight=np.zeros(0, dtype=float),
                 kite_sum=0.0, kite_resid=0.0, n_tets=0,
                 n_edges_unmatched=0, centroid_mode="signed_signed")
+
+
+_empty_result = empty_result                       # private alias: internal callers

@@ -20,7 +20,7 @@ from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_ch
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
                                _reciprocal_lattice_3d)
-from wndfc import planar_dual                                                           # noqa: E402
+from wndfc import network_3d, planar_dual, volumetric_dual_3d                           # noqa: E402
 from wndfc.variance import _disk_segment_clip, disk_segment_clip                        # noqa: E402
 
 def test_reciprocal_lattice_aliases():
@@ -161,3 +161,33 @@ def test_disk_segment_clip():
     assert np.isclose(disk_segment_clip(1.0, -1.0, R, -5.0, 0.2, 5.0, 0.2), 2 * np.sqrt(R ** 2 - 1.2 ** 2))
     # one end at the centre: one radius
     assert np.isclose(disk_segment_clip(0.0, 0.0, R, 0.0, 0.0, 5.0, 0.0), R)
+
+
+def test_cell_walk_3d_aliases():
+    assert network_3d.face_rows is network_3d._chunk_face_rows
+    assert network_3d.run_starts is network_3d._run_starts
+    assert network_3d.delaunay_tets_3d is network_3d._delaunay_tets_3d
+    assert volumetric_dual_3d.TET_FACES is volumetric_dual_3d._TET_FACES_POS
+    assert volumetric_dual_3d.empty_result is volumetric_dual_3d._empty_result
+
+
+def test_cell_walk_3d():
+    assert volumetric_dual_3d.TET_FACES == ((1, 3, 2), (0, 2, 3), (0, 3, 1), (0, 1, 2))
+    assert list(volumetric_dual_3d.empty_result()) == [
+        "per_edge_weight", "kite_sum", "kite_resid", "n_tets", "n_edges_unmatched", "centroid_mode"]
+
+    cells = network_3d.compute_cells_3d(poisson_3d(64, 4.0, seed=3), 4.0)
+    F0, F1, m, face_of, fvs, pos, cell_of_face = network_3d.face_rows(cells, 0, cells.n_cells)
+    assert (F0, F1) == (0, cells.n_faces)
+    assert m.sum() == fvs.shape[0] == pos.shape[0] == face_of.shape[0]
+    assert np.array_equal(cell_of_face, cells.cell_of_face())
+    assert (pos < m[face_of]).all()
+    assert network_3d.face_rows(cells, 0, 0) is None
+
+    tets = network_3d.delaunay_tets_3d(cells)
+    assert tets.dtype == np.int64 and tets.shape[1] == 4
+    assert (np.diff(tets, axis=1) > 0).all()
+    assert np.array_equal(tets, np.unique(tets, axis=0))
+
+    starts, counts = network_3d.run_starts([np.array([1, 1, 2, 3, 3, 3]), np.array([0, 0, 0, 0, 1, 1])])
+    assert starts.tolist() == [0, 2, 3, 4] and counts.tolist() == [2, 1, 1, 2]

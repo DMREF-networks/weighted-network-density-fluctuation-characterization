@@ -335,7 +335,7 @@ def _unique_rows(arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     return s[new], order[new]
 
 
-def _chunk_face_rows(cells: VoroCells3D, c0: int, c1: int):
+def face_rows(cells: VoroCells3D, c0: int, c1: int):
     """Face-vertex rows of cells ``[c0, c1)`` as flat arrays.
 
     Returns ``(F0, F1, m, face_of, fvs, pos, cell_of_face)``: the global face
@@ -358,6 +358,9 @@ def _chunk_face_rows(cells: VoroCells3D, c0: int, c1: int):
     cell_of_face = np.repeat(np.arange(c0, c1, dtype=np.int64),
                              np.diff(cells.face_ptr[c0:c1 + 1]))
     return F0, F1, m, face_of, fvs, pos, cell_of_face
+
+
+_chunk_face_rows = face_rows                       # private alias: internal callers
 
 
 def _pair_keys(cells: VoroCells3D):
@@ -498,7 +501,7 @@ def _build_G3(points: np.ndarray, L: float,
                      voropp_cells=base.voropp_cells)
 
 
-def _run_starts(keys: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
+def run_starts(keys: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
     """Group boundaries of already-sorted key columns: ``(starts, counts)``."""
     n = int(keys[0].shape[0])
     if n == 0:
@@ -508,6 +511,9 @@ def _run_starts(keys: List[np.ndarray]) -> Tuple[np.ndarray, np.ndarray]:
         same &= (k[1:] == k[:-1])
     starts = np.flatnonzero(np.concatenate([[True], ~same])).astype(np.int64)
     return starts, np.diff(np.append(starts, n))
+
+
+_run_starts = run_starts                           # private alias: internal callers
 
 
 @dataclass
@@ -818,7 +824,7 @@ def _build_V3(points: np.ndarray, L: float,
     return net
 
 
-def _delaunay_tets_3d(cells, *, diag: dict | None = None) -> np.ndarray:
+def delaunay_tets_3d(cells, *, diag: dict | None = None) -> np.ndarray:
     """Derive Delaunay tetrahedra from voro++ output.
 
     Each Voronoi vertex in 3D is generically the meet of 4 cells; equivalently
@@ -868,6 +874,9 @@ def _delaunay_tets_3d(cells, *, diag: dict | None = None) -> np.ndarray:
         return np.zeros((0, 4), dtype=np.int64)
     uniq, _ = _unique_rows(np.concatenate(quads, axis=0))
     return uniq
+
+
+_delaunay_tets_3d = delaunay_tets_3d               # private alias: internal callers
 
 
 def _tet_centroids_pbc(tets: np.ndarray,
