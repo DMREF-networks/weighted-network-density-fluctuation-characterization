@@ -12,7 +12,8 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from wndfc.generators import poisson_2d, poisson_3d                                     # noqa: E402
-from wndfc.network import build_network                                                 # noqa: E402
+from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,           # noqa: E402
+                           dedup_points_2d, voronoi_cells_2d)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
 from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
@@ -89,3 +90,30 @@ def test_shell_bin_matches_compute_chi_ell():
 def test_shell_bin_rejects_unknown_mode():
     with pytest.raises(ValueError):
         shell_bin(np.ones(3), np.ones(3), 1.0, "Exact")
+
+
+def test_network_aliases():
+    assert dedup_points_2d is _dedup_points_2d
+    assert voronoi_cells_2d is _voropp_compute
+
+
+def test_dedup_points_2d():
+    L = 10.0
+    pts = poisson_2d(100, L, seed=1)
+    uniq, inverse = dedup_points_2d(pts, L)
+    assert np.array_equal(uniq, pts) and np.array_equal(uniq[inverse], pts)
+
+    dup = np.vstack([pts, pts[:5] + np.array([L, 0.0]), pts[:3]])
+    uniq, inverse = dedup_points_2d(dup, L)
+    assert np.array_equal(uniq, pts)
+    assert inverse[100:].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
+
+
+def test_voronoi_cells_2d():
+    L = 10.0
+    pts = poisson_2d(100, L, seed=1)
+    cells = voronoi_cells_2d(pts, L)
+    areas = np.array([c["volume"] for c in cells])
+    assert len(cells) == 100
+    assert np.isclose(areas.sum(), L * L)
+    assert np.array_equal(areas, build_network(pts, L, "D").cell_areas)
