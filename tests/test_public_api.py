@@ -5,6 +5,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 ROOT = os.environ.get("WNDFC_TEST_ROOT") or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if ROOT not in sys.path:
@@ -14,7 +15,8 @@ from wndfc.generators import poisson_2d, poisson_3d                             
 from wndfc.network import build_network                                                 # noqa: E402
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
-from wndfc.spectral import compute_chi_ell, reciprocal_lattice, _reciprocal_lattice     # noqa: E402
+from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
+                            default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
                                _reciprocal_lattice_3d)
 
@@ -63,3 +65,27 @@ def test_reciprocal_lattice_cell():
     assert km.size > 0
     n = kv @ cell.A.T / (2 * np.pi)
     assert np.allclose(n, np.rint(n))    
+
+
+def test_shell_bin_alias():
+    assert shell_bin is _bin
+
+
+def test_shell_bin_matches_compute_chi_ell():
+    L, kmax = 10.0, 5.0
+    net = build_network(poisson_2d(100, L, seed=1), L, "D")
+    w = net.edges_lengths
+    kv, km = reciprocal_lattice(L, kmax)
+    a = chi_ell_modes(net, w, kv)
+    per_mode = (a.real ** 2 + a.imag ** 2) / net.V
+    for mode in ("width", "exact"):
+        chi = compute_chi_ell(net, w, kmax=kmax, shell_mode=mode)
+        k, v, counts = shell_bin(km, per_mode, default_dk(L), mode)
+        assert np.array_equal(counts, chi.counts)
+        assert np.array_equal(k, chi.k)
+        assert np.allclose(v, chi.chi_ell, rtol=1e-12, atol=0)
+
+
+def test_shell_bin_rejects_unknown_mode():
+    with pytest.raises(ValueError):
+        shell_bin(np.ones(3), np.ones(3), 1.0, "Exact")
