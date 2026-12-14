@@ -146,14 +146,16 @@ def _solve_shares(u: np.ndarray, d: np.ndarray, s0: np.ndarray, A_v: float,
 
 def ring_assembly(net: Network2D, A: np.ndarray, c_rel: np.ndarray, M2: np.ndarray,
                   prior: Callable[[int, np.ndarray, np.ndarray], np.ndarray],
-                  extra: Dict) -> Tuple[np.ndarray, Dict]:
+                  extra: Dict, *, return_dipoles: bool = False):
     """Shares on every vertex's ring assembled into w_eff.  ``A`` (n_v,), ``c_rel``
     (n_v, 2) and ``M2`` (n_v, 2, 2) are the area, centroid offset and second moment
     of each vertex's cell about the vertex; ``prior(v, es, inc)`` is the
     reference split of ``A[v]`` over the edges ``es`` (``inc`` = v's own edges).
     Returns ``(W, meta)``: tiling residual, negative-weight fraction, fallback
     counters, ``extra``, residual dipole rms / max, relative second-moment residual
-    mean / max."""
+    mean / max.  ``return_dipoles=True`` returns ``(W, meta, pv)`` with ``pv`` (n_v, 2)
+    the residual dipole of each vertex (cell first moment minus the shares'), the
+    array behind ``pv_rms`` / ``pv_max``."""
     L = float(net.L)
     n_v, n_e = int(net.points.shape[0]), int(net.n_edges)
     offsets, ecat = _incidence(net)
@@ -195,6 +197,8 @@ def ring_assembly(net: Network2D, A: np.ndarray, c_rel: np.ndarray, M2: np.ndarr
         "m2_resid_rel_mean": float(m2_rel.mean()),
         "m2_resid_rel_max": float(m2_rel.max()),
     }
+    if return_dipoles:
+        return W, meta, pv
     return W, meta
 
 

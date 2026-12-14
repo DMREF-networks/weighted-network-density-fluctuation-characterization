@@ -248,3 +248,15 @@ def test_cupy_probe():
     else:
         with pytest.raises(RuntimeError, match="backend='cupy' requires"):
             spectral_gpu.import_cupy()
+
+
+def test_ring_assembly_dipoles():
+    L = 10.0
+    net = build_network(poisson_2d(100, L, seed=1), L, "D")
+    A, c_rel, M2, half_kite = moment_weights.bary_cell_moments(net)
+    W, meta, pv = moment_weights.ring_assembly(net, A, c_rel, M2, _d2_prior(half_kite), extra={},
+                                               return_dipoles=True)
+    assert np.array_equal(W, moment_weights.d2_ring(net))
+    assert pv.shape == (net.points.shape[0], 2)
+    assert np.isclose(np.sqrt((pv ** 2).sum(1).mean()), meta["pv_rms"], rtol=1e-12, atol=0)
+    assert np.isclose(np.abs(pv).max(), meta["pv_max"], rtol=1e-12, atol=0)
