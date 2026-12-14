@@ -21,7 +21,7 @@ from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_ch
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
                                _reciprocal_lattice_3d)
 from wndfc import planar_dual                                                           # noqa: E402
-
+from wndfc.variance import _disk_segment_clip, disk_segment_clip                        # noqa: E402
 
 def test_reciprocal_lattice_aliases():
     assert reciprocal_lattice is _reciprocal_lattice
@@ -145,3 +145,19 @@ def test_half_edge_faces(ntype):
         areas.append(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
     assert np.isclose(sum(areas), L * L)
     assert np.allclose(areas, planar_dual.face_polygons(net)["area"])
+
+
+def test_disk_segment_clip():
+    assert disk_segment_clip is _disk_segment_clip
+    R = 2.0
+    # whole segment inside: its full length
+    assert np.isclose(disk_segment_clip(0.0, 0.0, R, -0.5, 0.3, 0.7, -0.4), np.hypot(1.2, 0.7))
+    # whole segment outside, and a line that misses the disk
+    assert disk_segment_clip(0.0, 0.0, R, 3.0, 3.0, 4.0, 5.0) == 0.0
+    assert disk_segment_clip(0.0, 0.0, R, -5.0, 2.5, 5.0, 2.5) == 0.0
+    # through the centre: the diameter
+    assert np.isclose(disk_segment_clip(0.0, 0.0, R, -5.0, 0.0, 5.0, 0.0), 2 * R)
+    # a chord at distance d = 1.2 from an off-origin centre: 2 sqrt(R^2 - d^2)
+    assert np.isclose(disk_segment_clip(1.0, -1.0, R, -5.0, 0.2, 5.0, 0.2), 2 * np.sqrt(R ** 2 - 1.2 ** 2))
+    # one end at the centre: one radius
+    assert np.isclose(disk_segment_clip(0.0, 0.0, R, 0.0, 0.0, 5.0, 0.0), R)

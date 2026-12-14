@@ -25,7 +25,7 @@ class Sigma2Result:
 
 
 @njit(fastmath=True, cache=True)
-def _disk_segment_clip(cx: float, cy: float, R: float,
+def disk_segment_clip(cx: float, cy: float, R: float,
                        p1x: float, p1y: float,
                        p2x: float, p2y: float) -> float:
     """Length of segment [p1, p2] inside disk B((cx, cy), R), no PBC.
@@ -65,6 +65,7 @@ def _disk_segment_clip(cx: float, cy: float, R: float,
         return 0.0
     return (t2 - t1) * edgelen
 
+_disk_segment_clip = disk_segment_clip             # private alias: the compiled window loops
 
 @njit(parallel=True, fastmath=True, cache=True)
 def _accumulate_window_sums_2d(windows: np.ndarray,
