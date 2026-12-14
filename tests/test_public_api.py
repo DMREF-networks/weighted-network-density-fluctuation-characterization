@@ -16,6 +16,7 @@ from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,    
                            dedup_points_2d, voronoi_cells_2d)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
+from wndfc import pipeline                                                              # noqa: E402
 from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
@@ -224,3 +225,17 @@ def test_ring_assembly_gives_d2_ring():
     W, meta = moment_weights.ring_assembly(net, A, c_rel, M2, _d2_prior(half_kite), extra={})
     assert np.array_equal(W, moment_weights.d2_ring(net))
     assert abs(meta["tiling_resid"]) < 1e-10
+
+
+@pytest.mark.parametrize("ntype,weight,dim", [("D", "dual_diamond_planar", 2), ("V", "rho_line_inv", 2),
+                                             ("D", "length_power", 2), ("V", "rho_line_inv", 3)])
+def test_build_once(ntype, weight, dim):
+    assert pipeline.build_once is pipeline._build_once
+    L = 10.0 if dim == 2 else 4.0
+    pts = poisson_2d(100, L, seed=1) if dim == 2 else poisson_3d(64, L, seed=1)
+    net, w = pipeline.build_once(pts, L, ntype, weight, dim=dim)
+    net_ref, w_ref, info = pipeline.build_weighted_network(pts, L, ntype, weight, dim=dim)
+    assert np.array_equal(w, w_ref)
+    assert np.array_equal(net.edges_v1, net_ref.edges_v1) and np.array_equal(net.edges_v2, net_ref.edges_v2)
+    if info["tiling_resid"] is not None:
+        assert abs(w.sum() / L ** dim - 1.0) <= pipeline.TILING_TOL

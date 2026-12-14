@@ -45,8 +45,12 @@ class TilingError(RuntimeError):
     """The tiling sum rule (or the structural check) failed."""
 
 
-def _build_once(points, L, ntype, weight, dim, theta, c_area_mode,
-                diag_out, network_source="tessellation", edges=None, radii=None):
+def build_once(points, L, ntype, weight, dim=2, theta=1.0, c_area_mode="sec_vor",
+               diag_out=None, network_source="tessellation", edges=None, radii=None):
+    """``(net, w_eff)``: one network build and one weight evaluation at the given
+    points, with no tiling or structural check (``build_weighted_network`` adds
+    those).  ``weight`` is a canonical name (``weight_names.resolve_weight``).
+    The remaining arguments are ``build_weighted_network``'s."""
     if dim == 2 and network_source != "tessellation":
         from .network import build_from_triangulation
         from .weights import compute_weights
@@ -70,6 +74,9 @@ def _build_once(points, L, ntype, weight, dim, theta, c_area_mode,
                             compute_cell_areas=(weight not in SKIP_CELL_AREAS_2D))
         w = compute_weights(net, weight, theta=theta, diag_out=diag_out)
     return net, w
+
+
+_build_once = build_once                           # private alias: internal callers
 
 
 def build_weighted_network(points, L: float, ntype: str, weight: str, *, dim: int = 2,
