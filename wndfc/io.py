@@ -6,6 +6,8 @@ edge_ell_dual, cell_areas, edges_left_cell, edges_right_cell); sigma2_R,
 sigma2_direct, sigma2_spectral; the real-space pair deposits h_ell_r_edges,
 h_ell_self, h_ell_dist, h_ell_self_sq, h_ell_dist_sq, h_ell_self_mom,
 h_ell_dist_mom (h_ell.PairDeposits; curves and diagnostics are read-time).
+Caller arrays: ``save_result(extra_arrays=...)`` stores further arrays under names
+outside ``RESERVED_ARRAYS``; ``load_result`` returns them with the rest.
 """
 from __future__ import annotations
 
@@ -15,6 +17,12 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
+RESERVED_ARRAYS = frozenset({
+    "k", "chi_ell", "chi_self", "counts", "w", "ell",
+    "edge_ell", "edge_midpoints", "edge_ell_dual", "cell_areas", "edges_left_cell", "edges_right_cell",
+    "sigma2_R", "sigma2_direct", "sigma2_spectral",
+    "h_ell_r_edges", "h_ell_self", "h_ell_dist", "h_ell_self_sq", "h_ell_dist_sq",
+    "h_ell_self_mom", "h_ell_dist_mom", "metadata_json", "metadata"})
 
 
 def _jsonable(x):
@@ -36,10 +44,21 @@ def _jsonable(x):
 def save_result(path: str, *, chi, net, w_eff: np.ndarray, meta: Dict[str, Any],
                 sigma2_R: Optional[np.ndarray] = None, sigma2_direct: Optional[np.ndarray] = None,
                 sigma2_spectral: Optional[np.ndarray] = None, h_ell=None,
-                save_weights: bool = False, save_edge_data: bool = False) -> str:
+                save_weights: bool = False, save_edge_data: bool = False,
+                extra_arrays: Optional[Dict[str, Any]] = None) -> str:
     """Write the NPZ. ``meta`` is the norms.build_metadata dict (+ any extras);
-    ``h_ell`` an h_ell.PairDeposits."""
+    ``h_ell`` an h_ell.PairDeposits.  ``extra_arrays``: caller arrays stored as given
+    (``np.asarray``, no dtype change, numeric or string -- nothing pickled) beside
+    wndfc's; a name in ``RESERVED_ARRAYS`` raises ValueError."""
     meta = dict(meta)
+    extra: Dict[str, np.ndarray] = {}
+    for key, val in (extra_arrays or {}).items():
+        arr = np.asarray(val)
+        if str(key) in RESERVED_ARRAYS:
+            raise ValueError(f"extra_arrays key {key!r} is one of wndfc's array names")
+        if arr.dtype == object:
+            raise ValueError(f"extra_arrays[{key!r}] is an object array; give a numeric or string array")
+        extra[str(key)] = arr
     arrays: Dict[str, np.ndarray] = {
         "k": np.asarray(chi.k, dtype=np.float64),
         "chi_ell": np.asarray(chi.chi_ell, dtype=np.float64),
@@ -72,6 +91,7 @@ def save_result(path: str, *, chi, net, w_eff: np.ndarray, meta: Dict[str, Any],
                          ("h_ell_dist_mom", h_ell.mom_dist)):
             arrays[key] = np.asarray(val, dtype=np.float64)
         meta["h_ell"] = h_ell.meta()
+    arrays.update(extra)
     arrays["metadata_json"] = np.asarray(json.dumps(_jsonable(meta)))
     out_dir = os.path.dirname(os.path.abspath(path))
     if out_dir:

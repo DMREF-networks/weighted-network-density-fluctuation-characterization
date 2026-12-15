@@ -33,7 +33,7 @@ GAUGE = "bare-1V"
 C_D = {2: 1.0, 3: float(np.pi) / 2.0}     # Porod constants (K_d in the paper)
 
 SCHEMA_IDENTITY = ("gauge", "d", "L", "V", "N_ell", "gen", "tess", "scheme", "theta",
-                   "seed", "ens", "code_version", "cell")
+                   "seed", "ens", "code_version", "voro_backend", "cell")
 SCHEMA_KGRID = ("dk", "k_max", "n_bins", "shell_mode")
 SCHEMA_SUMS = ("sum_wl", "sum_w2l", "sum_w2l2", "sum_w2l3", "sum_w2l_kmax")
 SCHEMA_EXPENSIVE = ("vertex_wedge_sum", "rho_w_emp")
@@ -72,7 +72,10 @@ def build_metadata(*, net, w_eff: np.ndarray, dim: int, gen: str, tess: str, sch
                    k_max: Optional[float], n_bins: int, shell_mode: str,
                    code_version: str, with_wedge: bool = True,
                    extra: Optional[dict] = None) -> dict:
-    """The release metadata dict (exact schema; nothing derivable is stored)."""
+    """The release metadata dict (exact schema; nothing derivable is stored).
+    ``voro_backend`` is ``streaming.voro_backend(dim)``: the voro++ route of this
+    process (``stream`` or ``pyvoro``)."""
+    from .streaming import voro_backend
     cell = getattr(net, "cell", None)          # general 2D cell (None = square box)
     if cell is not None:
         L, V, dk = None, float(cell.V), 2.0 * np.pi / float(np.linalg.norm(cell.A, axis=1).max())
@@ -87,6 +90,7 @@ def build_metadata(*, net, w_eff: np.ndarray, dim: int, gen: str, tess: str, sch
         "seed": (None if seed is None else int(seed)),
         "ens": (None if ens is None else int(ens)),
         "code_version": code_version,
+        "voro_backend": voro_backend(dim),
         "dk": dk, "k_max": (None if k_max is None else float(k_max)),
         "n_bins": int(n_bins), "shell_mode": shell_mode,
     }

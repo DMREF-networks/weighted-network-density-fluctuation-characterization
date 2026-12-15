@@ -87,7 +87,17 @@ def stream_network_periodic_2d(points, L, n_blocks=0, initial_capacity=0):
     return _impl2d(pts, float(L), int(n_blocks), int(initial_capacity))
 
 
+def voro_backend(dim: int) -> str:
+    """The voro++ route of the primary tessellation pass in this process:
+    ``"stream"`` (the compiled streaming extension) or ``"pyvoro"`` (extension not
+    built, or ``WNDFC_NO_STREAM=1``).  2D reads ``AVAILABLE_2D``, 3D ``AVAILABLE_CELLS``.
+    A streamed 3D pass that comes back incomplete falls back to pyvoro for that build
+    with a printed notice; the stamp does not record that."""
+    return "stream" if (AVAILABLE_CELLS if int(dim) == 3 else AVAILABLE_2D) else "pyvoro"
+
+
 __all__ = [
+    "voro_backend",
     "stream_volumes_periodic", "AVAILABLE",
     "stream_cells_periodic_3d", "AVAILABLE_CELLS",
     "stream_network_periodic_2d", "AVAILABLE_2D",

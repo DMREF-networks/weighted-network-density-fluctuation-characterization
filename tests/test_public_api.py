@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 import numpy as np
@@ -16,7 +17,8 @@ from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,    
                            dedup_points_2d, voronoi_cells_2d)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
-from wndfc import pipeline, spectral_gpu                                                # noqa: E402
+import wndfc                                                                            # noqa: E402
+from wndfc import io, norms, pipeline, spectral_gpu, streaming                          # noqa: E402
 from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
                             default_dk, reciprocal_lattice, shell_bin)
 from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,               # noqa: E402
@@ -301,3 +303,55 @@ def test_build_network_for_and_check_tiling(ntype, weight, dim):
     net.build_diag = {"degenerate": True}                   # D networks carry no build_diag
     with pytest.raises(pipeline.TilingError, match="degenerate=True"):
         pipeline.check_tiling(net, w_ref, tiles=tiles)
+
+
+def test_version_matches_pyproject():
+    text = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
+    assert wndfc.__version__ == re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1)
+
+
+def _small_result(dim=2):
+    L = 10.0 if dim == 2 else 4.0
+    if dim == 2:
+        net = build_network(poisson_2d(100, L, seed=1), L, "D")
+        chi = compute_chi_ell(net, net.edges_lengths, kmax=3.0)
+    else:
+        net = build_network_3d(poisson_3d(64, L, seed=1), L, "D")
+        chi = compute_chi_ell_3d(net, net.edges_lengths, kmax=4.0)
+    meta = norms.build_metadata(net=net, w_eff=net.edges_lengths, dim=dim, gen="poisson", tess="D",
+                                scheme="theta", theta=1.0, seed=1, ens=None, k_max=3.0, n_bins=chi.n_bins,
+                                shell_mode="width", code_version="test", with_wedge=False)
+    return net, chi, meta
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_voro_backend_stamp(dim):
+    available = streaming.AVAILABLE_CELLS if dim == 3 else streaming.AVAILABLE_2D
+    assert streaming.voro_backend(dim) == ("stream" if available else "pyvoro")
+    _, _, meta = _small_result(dim)
+    assert meta["voro_backend"] == streaming.voro_backend(dim)
+    assert "voro_backend" in norms.SCHEMA_IDENTITY
+
+
+def test_save_result_extra_arrays(tmp_path):
+    net, chi, meta = _small_result()
+    side = {"lowk_modes": np.arange(6.0).reshape(3, 2), "tags": np.array(["a", "bc"]), "flags": np.array([1, 0], dtype=np.int8)}
+
+    plain = io.load_result(io.save_result(str(tmp_path / "plain.npz"), chi=chi, net=net,
+                                          w_eff=net.edges_lengths, meta=meta))
+    out = io.load_result(io.save_result(str(tmp_path / "extra.npz"), chi=chi, net=net,
+                                        w_eff=net.edges_lengths, meta=meta, extra_arrays=side))
+    assert set(out) == set(plain) | set(side)
+    for key in plain:                                        # wndfc's own entries are untouched
+        assert (out[key] == plain[key]) if key == "metadata" else np.array_equal(out[key], plain[key])
+    for key, val in side.items():
+        assert out[key].dtype == val.dtype and np.array_equal(out[key], val)
+
+    for bad in ("chi_ell", "w", "metadata_json", "metadata"):
+        with pytest.raises(ValueError, match="wndfc's array names"):
+            io.save_result(str(tmp_path / "bad.npz"), chi=chi, net=net, w_eff=net.edges_lengths,
+                           meta=meta, extra_arrays={bad: np.zeros(2)})
+    with pytest.raises(ValueError, match="object array"):
+        io.save_result(str(tmp_path / "bad.npz"), chi=chi, net=net, w_eff=net.edges_lengths,
+                       meta=meta, extra_arrays={"ragged": np.array([[1], [1, 2]], dtype=object)})
+    assert not (tmp_path / "bad.npz").exists()

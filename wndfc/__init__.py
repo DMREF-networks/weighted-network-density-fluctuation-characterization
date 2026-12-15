@@ -10,6 +10,8 @@ h_w(r)), and the small-R analytic library.
 """
 from __future__ import annotations
 
+__version__ = "4.3.0"                      # the same string as pyproject.toml's version
+
 from .network import Network2D, build_network, build_from_graph, voronoi_cells_general
 from .network_3d import Network3D, build_network_3d
 from .generators import poisson_2d, poisson_3d, url_2d, url_3d, hip_2d, hip_m_for_target_n
@@ -49,7 +51,7 @@ __all__ = [
     "real_space_diagnostics", "deposits_from_npz", "spectral_h_w", "hankel_inv_2d", "contact_plateau",
     "build_metadata", "derived", "axes", "moment_sums", "vertex_wedge_sum",
     "build_weighted_network", "TilingError", "run_pipeline", "run_pipeline_3d",
-    "save_result", "load_result",
+    "save_result", "load_result", "__version__",
     "g_kernel", "g_d_form_factor", "H_infty", "c4_exact", "c4_r4_prediction",
     "unified_prediction", "close_pair_distinct_sigma2", "weighted_smallR_leading",
     "crossover_Rstar", "porod_moment", "f_w_self_baseline", "vertex_angle_sum",
