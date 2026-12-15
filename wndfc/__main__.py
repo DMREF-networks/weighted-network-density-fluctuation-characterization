@@ -4,6 +4,15 @@
         --kmax 30 --with-direct-sigma2 --save-h-ell --out run.npz
 
 Gauge: bare 1/V (see spectral.py); metadata schema: norms.py.
+
+The command line is three public pieces, so another program can extend it:
+
+  build_parser()        the argument parser (add options, or sources to ``parser.source_group``)
+  resolve_points(args)  the source options -> a ``Source`` (points, cell, provenance)
+  run(args, ...)        the pipeline, with optional ``source`` / ``build`` / ``after_chi`` /
+                        ``after_save`` callables
+
+``main(argv)`` is ``run(build_parser().parse_args(argv))``.
 """
 from __future__ import annotations
 
@@ -11,6 +20,9 @@ import argparse
 import os
 import sys
 import time
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any, Optional
 
 import numpy as np
 
@@ -27,7 +39,35 @@ from .weight_names import SCHEME, WEIGHTS, dir_tag, resolve_weight
 CODE_VERSION = "release"
 
 
-def _parse_args(argv=None):
+class CLIError(Exception):
+    """A command-line failure.  ``run`` prints ``message`` to stderr as given and returns
+    ``code`` (2: bad options or inputs; 3: the tiling or structural check)."""
+
+    def __init__(self, message: str, code: int = 2):
+        super().__init__(message)
+        self.message = message
+        self.code = int(code)
+
+
+@dataclass
+class Source:
+    """The inputs of one run: ``points`` (N, d); ``L`` the box side or a ``pbc.Cell``;
+    ``gen`` the generator tag and ``source`` the provenance string stored in the metadata;
+    ``edges`` / ``radii`` / ``phi`` when the source carries them; ``network_source``
+    (``tessellation`` or ``edges``), None until ``resolve_network_source`` sets it."""
+    points: Any
+    L: Any
+    gen: str
+    source: str
+    edges: Any = None
+    radii: Any = None
+    phi: Optional[float] = None
+    network_source: Optional[str] = None
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """wndfc's argument parser.  ``parser.source_group`` is the mutually exclusive group
+    of point sources (``--load-file``, ``--load-packing``, ``--poisson``, ``--url``, ``--hip``)."""
     p = argparse.ArgumentParser(prog="wndfc",
                                 description="Weighted-network spectral density chi(k), 2D or 3D, periodic.")
     src = p.add_mutually_exclusive_group(required=True)
@@ -94,27 +134,23 @@ def _parse_args(argv=None):
                    help="write <root>/<T>_<ctype>_<weight>/<same>_seed<S>.npz")
     p.add_argument("--save-weights", action="store_true", default=False)
     p.add_argument("--save-edge-data", action="store_true", default=False)
-    return p.parse_args(argv)
+    p.source_group = src
+    return p
 
 
-def main(argv=None) -> int:
-    args = _parse_args(argv)
-    if args.chi_backend == "cupy":
-        from .spectral_gpu import _import_cupy
-        try:
-            _import_cupy()
-        except RuntimeError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 2
-    kmax = args.kmax if args.kmax is not None else (20.0 if args.dim == 3 else 200.0)
+def _parse_args(argv=None):
+    return build_parser().parse_args(argv)
 
-    # ---- points ---------------------------------------------------------
+
+def resolve_points(args) -> Source:
+    """The point set and cell named by the source options, as a ``Source`` (its
+    ``network_source`` still None).  A square ``Cell`` is reduced to its side.  Raises
+    CLIError on an inconsistent option set."""
     edges = radii = None
     phi = None
     if args.load_packing is not None:
         if args.dim != 2:
-            print("ERROR: --load-packing is 2D only", file=sys.stderr)
-            return 2
+            raise CLIError("ERROR: --load-packing is 2D only")
         pk = load_packing(args.load_packing, edges=args.edges_file)
         points, L, radii, edges, phi = pk["points"], pk["cell"], pk["radii"], pk["edges"], pk["phi"]
         gen, source = "packing", os.path.abspath(args.load_packing)
@@ -125,15 +161,13 @@ def main(argv=None) -> int:
         gen, source = "load", os.path.abspath(args.load_file)
         if args.lattice_file is not None:
             if args.dim != 2:
-                print("ERROR: --lattice-file is 2D only", file=sys.stderr)
-                return 2
+                raise CLIError("ERROR: --lattice-file is 2D only")
             L = load_lattice(args.lattice_file)
         if args.edges_file is not None:
             edges = load_edges(args.edges_file)
     else:
         if args.box_size is None:
-            print("ERROR: --box-size is required with a generator", file=sys.stderr)
-            return 2
+            raise CLIError("ERROR: --box-size is required with a generator")
         L = float(args.box_size)
         if args.poisson is not None:
             points = (poisson_3d if args.dim == 3 else poisson_2d)(args.poisson, L, seed=args.seed)
@@ -143,24 +177,85 @@ def main(argv=None) -> int:
             gen, source = "url", f"url(n_side={args.url},a={args.url_a},seed={args.seed},dim={args.dim})"
         else:
             if args.dim != 2:
-                print("ERROR: --hip is 2D only", file=sys.stderr)
-                return 2
+                raise CLIError("ERROR: --hip is 2D only")
             M = args.hip_m if args.hip_m is not None else hip_m_for_target_n(args.hip)
             points = hip_2d(M, L, seed=args.seed)
             gen, source = "hip", f"hip(M={M},L={L:.0f},seed={args.seed},dim=2)"
     if isinstance(L, Cell) and L.is_square:
         L = L.L
-    general = isinstance(L, Cell)
+    return Source(points=points, L=L, gen=gen, source=source, edges=edges, radii=radii, phi=phi)
+
+
+def resolve_network_source(args, src: Source) -> str:
+    """The primal network source of ``src``: ``--network``, else ``edges`` when the source
+    carries an edge list, else ``tessellation``.  Raises CLIError when the choice cannot be
+    built (no edge list; a general cell without one)."""
     network_source = args.network
     if network_source is None:
-        network_source = "edges" if edges is not None else "tessellation"
-    if network_source == "edges" and edges is None:
-        print("ERROR: --network edges needs --edges-file", file=sys.stderr)
-        return 2
-    if general and network_source == "tessellation":
-        print("ERROR: a general (sheared) cell needs an edge list (--edges-file); voro++ tessellates "
-              "orthogonal boxes only", file=sys.stderr)
-        return 2
+        network_source = "edges" if src.edges is not None else "tessellation"
+    if network_source == "edges" and src.edges is None:
+        raise CLIError("ERROR: --network edges needs --edges-file")
+    if isinstance(src.L, Cell) and network_source == "tessellation":
+        raise CLIError("ERROR: a general (sheared) cell needs an edge list (--edges-file); voro++ tessellates "
+                       "orthogonal boxes only")
+    return network_source
+
+
+def _build(args, src: Source, weight_diag: dict):
+    return build_weighted_network(
+        src.points, src.L, args.ntype, args.weight, dim=args.dim, theta=args.theta,
+        c_area_mode=args.c_area_mode,
+        diag_out=weight_diag, network_source=src.network_source, edges=src.edges, radii=src.radii)
+
+
+def run(args, *, source=None, build=None, after_chi=None, after_save=None) -> int:
+    """wndfc's pipeline on parsed ``args``; returns the exit status (0, or a CLIError's code).
+
+    The four callables replace or extend one stage each; None keeps wndfc's own.
+
+      source(args) -> Source              the inputs (default ``resolve_points``).  A ``Source``
+                                          with ``network_source`` None gets
+                                          ``resolve_network_source``.
+      build(args, src, weight_diag)       -> ``(net, w_eff, info)``, ``info`` holding
+                                          ``build_diag`` (default ``build_weighted_network``).
+                                          TilingError becomes exit status 3.
+      after_chi(args, state)              called with the metadata assembled, before the output
+                                          path is chosen and the NPZ written.
+      after_save(args, state) -> int|None called after the NPZ is written; a non-zero return is
+                                          the exit status.
+
+    ``state`` is a namespace of the run so far, and the hooks may change it: ``args``, ``src``,
+    ``kmax``, ``net``, ``w``, ``info``, ``weight_diag``, ``V``, ``side``, ``r_safe``, ``chi``,
+    ``sigma2_R``, ``sigma2_direct``, ``sigma2_spectral``, ``sigma2_meta``, ``h_ell``, ``meta``,
+    and for ``after_save`` ``out`` (the NPZ path).  Any stage may raise CLIError.
+    """
+    try:
+        return _run(args, source, build, after_chi, after_save)
+    except CLIError as exc:
+        print(exc.message, file=sys.stderr)
+        return exc.code
+
+
+def main(argv=None) -> int:
+    return run(_parse_args(argv))
+
+
+def _run(args, source, build, after_chi, after_save) -> int:
+    if args.chi_backend == "cupy":
+        from .spectral_gpu import _import_cupy
+        try:
+            _import_cupy()
+        except RuntimeError as exc:
+            raise CLIError(f"ERROR: {exc}") from exc
+    kmax = args.kmax if args.kmax is not None else (20.0 if args.dim == 3 else 200.0)
+
+    # ---- points ---------------------------------------------------------
+    src = (source or resolve_points)(args)
+    if src.network_source is None:
+        src.network_source = resolve_network_source(args, src)
+    points, L, gen, edges, radii, phi = src.points, src.L, src.gen, src.edges, src.radii, src.phi
+    network_source = src.network_source
+    general = isinstance(L, Cell)
     cell_txt = f"cell=general V={L.V:.6g}" if general else f"L={L}"
     print(f"[wndfc] dim={args.dim} points={points.shape[0]} {cell_txt} ntype={args.ntype} "
           f"weight={args.weight} kmax={kmax} network={network_source}")
@@ -169,13 +264,9 @@ def main(argv=None) -> int:
     t0 = time.time()
     weight_diag: dict = {}
     try:
-        net, w, binfo = build_weighted_network(
-            points, L, args.ntype, args.weight, dim=args.dim, theta=args.theta,
-            c_area_mode=args.c_area_mode,
-            diag_out=weight_diag, network_source=network_source, edges=edges, radii=radii)
+        net, w, binfo = (build or _build)(args, src, weight_diag)
     except TilingError as e:
-        print(f"ERROR: {e}", file=sys.stderr)
-        return 3
+        raise CLIError(f"ERROR: {e}", 3) from e
     V = cell_volume(L) if args.dim == 2 else L ** 3
     side = nominal_side(L) if args.dim == 2 else L
     r_safe = safe_radius(L) if args.dim == 2 else 0.5 * L
@@ -206,8 +297,7 @@ def main(argv=None) -> int:
         r_min = args.sigma2_r_min if args.sigma2_r_min is not None else side / 200.0
         r_max = args.sigma2_r_max if args.sigma2_r_max is not None else min(side / 4.0, r_safe)
         if r_max > r_safe + 1e-12:
-            print(f"  ERROR: sigma2-r-max={r_max} exceeds the PBC-safe radius {r_safe}", file=sys.stderr)
-            return 2
+            raise CLIError(f"  ERROR: sigma2-r-max={r_max} exceeds the PBC-safe radius {r_safe}")
         sigma2_R = np.geomspace(r_min, r_max, args.sigma2_n_R)
         w_eff_arr = np.asarray(w, dtype=float)
         # the window observable is sum_e w_e * (clipped length): per-length marks w = w_eff / ell
@@ -233,8 +323,7 @@ def main(argv=None) -> int:
             from .h_ell import real_space_diagnostics, sample_pair_deposits
             r_max_hell = args.h_ell_r_max if args.h_ell_r_max is not None else min(side / 4.0, r_safe)
             if r_max_hell > r_safe + 1e-12:
-                print(f"  ERROR: h-ell-r-max={r_max_hell} exceeds the PBC-safe radius {r_safe}", file=sys.stderr)
-                return 2
+                raise CLIError(f"  ERROR: h-ell-r-max={r_max_hell} exceeds the PBC-safe radius {r_safe}")
             t_h = time.time()
             w_arr = np.asarray(w, dtype=float)
             h_ell_result = sample_pair_deposits(net, w_arr, r_max=r_max_hell, n_bins=args.h_ell_n_bins,
@@ -250,12 +339,12 @@ def main(argv=None) -> int:
                   f"({time.time() - t_h:.2f}s)")
 
     # ---- metadata + output ----------------------------------------------
-    scheme = SCHEME[args.weight]
+    scheme = SCHEME.get(args.weight, args.weight)            # a weight from another registry: its own name
     meta = build_metadata(net=net, w_eff=w, dim=args.dim, gen=gen, tess=args.ntype, scheme=scheme,
                           theta=(args.theta if args.weight == "length_power" else None),
                           seed=args.seed, ens=None, k_max=kmax, n_bins=chi.n_bins,
                           shell_mode=args.shell_mode, code_version=CODE_VERSION)
-    meta["source"] = source
+    meta["source"] = src.source
     meta["chi_backend"] = args.chi_backend
     if args.dim == 2:
         meta["c_area_mode"] = args.c_area_mode
@@ -277,18 +366,28 @@ def main(argv=None) -> int:
     if sigma2_meta is not None:
         meta["sigma2"] = sigma2_meta
 
+    state = SimpleNamespace(args=args, src=src, kmax=kmax, net=net, w=w, info=binfo, weight_diag=weight_diag,
+                            V=V, side=side, r_safe=r_safe, chi=chi, sigma2_R=sigma2_R,
+                            sigma2_direct=sigma2_direct, sigma2_spectral=sigma2_spectral,
+                            sigma2_meta=sigma2_meta, h_ell=h_ell_result, meta=meta, out=None)
+    if after_chi is not None:
+        after_chi(args, state)
+
     if args.out is not None:
         out = args.out
     elif args.out_root is not None:
-        tag = dir_tag(args.ntype, gen, args.weight, args.theta)
+        tag = dir_tag(args.ntype, src.gen, args.weight, args.theta)
         out = os.path.join(args.out_root, tag, f"{tag}_seed{args.seed}.npz")
     else:
         out = f"chi_{args.ntype}_{args.weight}_seed{args.seed}.npz"
-    save_result(out, chi=chi, net=net, w_eff=w, meta=meta, sigma2_R=sigma2_R,
-                sigma2_direct=sigma2_direct, sigma2_spectral=sigma2_spectral,
-                h_ell=h_ell_result, save_weights=args.save_weights,
+    save_result(out, chi=state.chi, net=state.net, w_eff=state.w, meta=state.meta, sigma2_R=state.sigma2_R,
+                sigma2_direct=state.sigma2_direct, sigma2_spectral=state.sigma2_spectral,
+                h_ell=state.h_ell, save_weights=args.save_weights,
                 save_edge_data=args.save_edge_data)
     print(f"  saved: {out}")
+    state.out = out
+    if after_save is not None:
+        return int(after_save(args, state) or 0)
     return 0
 
 

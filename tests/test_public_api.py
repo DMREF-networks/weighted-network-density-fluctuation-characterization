@@ -18,6 +18,7 @@ from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,    
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
 import wndfc                                                                            # noqa: E402
+from wndfc import __main__ as cli                                                       # noqa: E402
 from wndfc import io, norms, pipeline, spectral_gpu, streaming                          # noqa: E402
 from wndfc.spectral import (_bin, _reciprocal_lattice, chi_ell_modes, compute_chi_ell,  # noqa: E402
                             default_dk, reciprocal_lattice, shell_bin)
@@ -355,3 +356,101 @@ def test_save_result_extra_arrays(tmp_path):
         io.save_result(str(tmp_path / "bad.npz"), chi=chi, net=net, w_eff=net.edges_lengths,
                        meta=meta, extra_arrays={"ragged": np.array([[1], [1, 2]], dtype=object)})
     assert not (tmp_path / "bad.npz").exists()
+
+
+CLI_ARGV = ["--poisson", "80", "-L", "9", "--kmax", "6", "--ntype", "D", "--weight", "D"]
+
+
+def _same_npz(a, b, skip_meta=()):
+    ra, rb = io.load_result(a), io.load_result(b)
+    assert set(ra) == set(rb)
+    for key in ra:
+        if key == "metadata":
+            ma = {k: v for k, v in ra[key].items() if k not in skip_meta}
+            mb = {k: v for k, v in rb[key].items() if k not in skip_meta}
+            assert ma == mb
+        else:
+            assert np.array_equal(ra[key], rb[key])
+
+
+def test_cli_build_parser():
+    parser = cli.build_parser()
+    args = parser.parse_args(CLI_ARGV)
+    assert vars(args) == vars(cli._parse_args(CLI_ARGV))
+    assert args.weight == "dual_diamond_planar" and args.poisson == 80
+
+    parser.add_argument("--my-option", type=int, default=3)                 # an extension's option
+    parser.source_group.add_argument("--my-source", type=str, default=None)  # and its point source
+    ext = parser.parse_args(["--my-source", "x", "--my-option", "5"])
+    assert (ext.my_source, ext.my_option, ext.poisson) == ("x", 5, None)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--my-source", "x", "--poisson", "10"])           # still mutually exclusive
+
+
+def test_cli_resolve_points():
+    args = cli.build_parser().parse_args(CLI_ARGV)
+    src = cli.resolve_points(args)
+    assert np.array_equal(src.points, poisson_2d(80, 9.0, seed=0))
+    assert (src.L, src.gen, src.source) == (9.0, "poi", "poisson(N=80,seed=0,dim=2)")
+    assert src.edges is None and src.radii is None and src.phi is None and src.network_source is None
+    assert cli.resolve_network_source(args, src) == "tessellation"
+
+    with pytest.raises(cli.CLIError, match="--box-size is required") as err:
+        cli.resolve_points(cli.build_parser().parse_args(["--poisson", "80"]))
+    assert err.value.code == 2
+    args.network = "edges"
+    with pytest.raises(cli.CLIError, match="--network edges needs --edges-file"):
+        cli.resolve_network_source(args, src)
+
+
+def test_cli_run_is_main(tmp_path):
+    a, b = str(tmp_path / "main.npz"), str(tmp_path / "run.npz")
+    assert cli.main(CLI_ARGV + ["--out", a]) == 0
+    assert cli.run(cli.build_parser().parse_args(CLI_ARGV + ["--out", b])) == 0
+    _same_npz(a, b)
+
+
+def test_cli_run_hooks(tmp_path, capsys):
+    ref, out = str(tmp_path / "ref.npz"), str(tmp_path / "hooked.npz")
+    assert cli.main(CLI_ARGV + ["--out", ref]) == 0
+    calls = []
+
+    def source(args):
+        calls.append("source")
+        return cli.Source(points=poisson_2d(80, 9.0, seed=0), L=9.0, gen="poi", source="my source")
+
+    def build(args, src, weight_diag):
+        calls.append("build")
+        assert src.network_source == "tessellation"              # filled in by run
+        return pipeline.build_weighted_network(src.points, src.L, args.ntype, args.weight, dim=args.dim,
+                                               diag_out=weight_diag)
+
+    def after_chi(args, state):
+        calls.append("after_chi")
+        assert state.out is None and state.chi.n_bins == state.meta["n_bins"]
+        state.meta["my_key"] = {"n_edges": state.net.n_edges}
+
+    def after_save(args, state):
+        calls.append("after_save")
+        assert state.out == out and os.path.exists(out)
+        return 7
+
+    args = cli.build_parser().parse_args(CLI_ARGV + ["--out", out])
+    assert cli.run(args, source=source, build=build, after_chi=after_chi, after_save=after_save) == 7
+    assert calls == ["source", "build", "after_chi", "after_save"]
+    meta = io.load_result(out)["metadata"]
+    assert meta["source"] == "my source" and meta["my_key"] == {"n_edges": meta["N_ell"]}
+    _same_npz(ref, out, skip_meta=("source", "my_key"))
+
+    def failing(args, src, weight_diag):
+        raise cli.CLIError("ERROR: my build said no", 5)
+
+    capsys.readouterr()
+    assert cli.run(args, build=failing) == 5
+    assert capsys.readouterr().err == "ERROR: my build said no\n"
+
+    def not_tiling(args, src, weight_diag):
+        raise pipeline.TilingError("no tiling")
+
+    assert cli.run(args, build=not_tiling) == 3
+    assert capsys.readouterr().err == "ERROR: no tiling\n"
