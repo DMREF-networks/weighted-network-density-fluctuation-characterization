@@ -274,3 +274,30 @@ def test_chi_ell_modes_3d():
     k, v, counts = shell_bin(km, per_mode, default_dk(L))
     assert np.array_equal(counts, chi.counts) and np.array_equal(k, chi.k)
     assert np.allclose(v, chi.chi_ell, rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("ntype,weight,dim", [("D", "dual_diamond_planar", 2), ("V", "rho_line_inv", 2),
+                                             ("D", "length_power", 2), ("V", "rho_line_inv", 3)])
+def test_build_network_for_and_check_tiling(ntype, weight, dim):
+    L = 10.0 if dim == 2 else 4.0
+    pts = poisson_2d(100, L, seed=1) if dim == 2 else poisson_3d(64, L, seed=1)
+    net_ref, w_ref, info = pipeline.build_weighted_network(pts, L, ntype, weight, dim=dim)
+    tiles = info["tiling_resid"] is not None
+
+    net = pipeline.build_network_for(pts, L, ntype, weight, dim=dim)
+    assert np.array_equal(net.edges_v1, net_ref.edges_v1) and np.array_equal(net.edges_v2, net_ref.edges_v2)
+
+    resid = pipeline.check_tiling(net, w_ref, tiles=tiles)
+    if tiles:
+        assert resid <= pipeline.TILING_TOL
+        assert np.isclose(resid, info["tiling_resid"], rtol=0, atol=1e-14)
+        assert pipeline.check_tiling(net, w_ref, L ** dim) == info["tiling_resid"]
+        with pytest.raises(pipeline.TilingError, match="^my label: tiling or structural check failed"):
+            pipeline.check_tiling(net, 1.01 * w_ref, label="my label")
+    else:
+        assert resid is None
+        assert pipeline.check_tiling(net, 1.01 * w_ref, tiles=False) is None
+
+    net.build_diag = {"degenerate": True}                   # D networks carry no build_diag
+    with pytest.raises(pipeline.TilingError, match="degenerate=True"):
+        pipeline.check_tiling(net, w_ref, tiles=tiles)
