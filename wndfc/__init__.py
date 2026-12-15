@@ -10,7 +10,7 @@ h_w(r)), and the small-R analytic library.
 """
 from __future__ import annotations
 
-__version__ = "4.3.0"                      # the same string as pyproject.toml's version
+__version__ = "4.4.0"                      # the same string as pyproject.toml's version
 
 from .network import Network2D, build_network, build_from_graph, voronoi_cells_general
 from .network_3d import Network3D, build_network_3d
