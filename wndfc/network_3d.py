@@ -8,6 +8,7 @@ from typing import Iterator, List, Optional, Tuple
 import numpy as np
 
 from .pbc import min_image_delta, wrap_to_box
+from .geometry import lift_simplices
 
 
 @dataclass
@@ -883,15 +884,7 @@ def _tet_centroids_pbc(tets: np.ndarray,
                        points: np.ndarray, L: float) -> np.ndarray:
     if tets.shape[0] == 0:
         return np.zeros((0, 3), dtype=float)
-    a = points[tets[:, 0]]
-    b = points[tets[:, 1]]
-    c = points[tets[:, 2]]
-    d = points[tets[:, 3]]
-    b_un = a + min_image_delta(b - a, L)
-    c_un = a + min_image_delta(c - a, L)
-    d_un = a + min_image_delta(d - a, L)
-    cents = 0.25 * (a + b_un + c_un + d_un)
-    return wrap_to_box(cents, L)
+    return wrap_to_box(lift_simplices(points, tets, L).mean(axis=1), L)
 
 
 def _tet_adjacency(tets: np.ndarray, *,
