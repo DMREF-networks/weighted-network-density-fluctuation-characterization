@@ -118,7 +118,8 @@ def test_bad_arguments_raise(call, message):
         call()
 
 
-# 6. SimplexMesh: the same numbers as the functions, cached and frozen
+# 6. SimplexMesh: the same numbers as the functions, cached and frozen; from_ids
+#    keeps the ids; shapes are checked at construction
 def test_simplex_mesh_wraps_the_functions(net):
     X = lift_simplices(net_points, net.triangles, L)
     m = SimplexMesh(X)
@@ -127,3 +128,12 @@ def test_simplex_mesh_wraps_the_functions(net):
     assert m.centroid is m.centroid                  # cached
     with pytest.raises(FrozenInstanceError):
         m.corners = X
+    mi = SimplexMesh.from_ids(net_points, net.triangles, L)
+    assert np.array_equal(mi.corners, X) and np.array_equal(mi.vid, net.triangles)
+    assert np.array_equal(mi.centroid, X.mean(axis=1))
+    with pytest.raises(ValueError, match="corners must be"):
+        SimplexMesh(np.zeros((4, 2)))
+    with pytest.raises(ValueError, match="vid must be"):
+        SimplexMesh(X, vid=np.zeros((5, 3), dtype=int))
+    with pytest.raises(NotImplementedError):
+        SimplexMesh.from_faces(net)
