@@ -7,7 +7,8 @@ import numpy as np
 
 from .pbc import (Cell, CellLike, cell_volume, min_image_delta, periodic_pairs,
                   shift_vectors, wrap_to_box)
-from .geometry import lift_simplices
+from .geometry import SimplexMesh
+
 
 @dataclass
 class Network2D:
@@ -848,23 +849,6 @@ def _delaunay_triangles(cells) -> np.ndarray:
     return np.asarray(sorted(triangles), dtype=np.int64)
 
 
-def _triangle_centroids_pbc(triangles: np.ndarray,
-                            points: np.ndarray, L: float) -> np.ndarray:
-    if triangles.shape[0] == 0:
-        return np.zeros((0, 2), dtype=float)
-    return wrap_to_box(lift_simplices(points, triangles, L).mean(axis=1), L)
-
-
-def _triangle_areas_pbc(triangles: np.ndarray,
-                        points: np.ndarray, L: float) -> np.ndarray:
-    if triangles.shape[0] == 0:
-        return np.zeros(0, dtype=float)
-    a = points[triangles[:, 0]]
-    ab = min_image_delta(points[triangles[:, 1]] - a, L)
-    ac = min_image_delta(points[triangles[:, 2]] - a, L)
-    return 0.5 * np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0])
-
-
 def _triangle_adjacency(triangles: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     if triangles.shape[0] == 0:
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
@@ -897,7 +881,11 @@ def _build_C(points: np.ndarray, L: float,
     else:
         cells = _voropp_compute(points, L)
         triangles = _delaunay_triangles(cells)
-    centroids = _triangle_centroids_pbc(triangles, points, L)
+    mesh = SimplexMesh.from_ids(points, triangles, L)
+    centroids = wrap_to_box(mesh.centroid, L)
+    # Per-triangle areas are always populated (cheap; needed by `triangle_kite` weight).
+    tri_areas_full = mesh.measure
+    del mesh                   # the lifted corners are not needed past here
 
     left, right = _triangle_adjacency(triangles)
     n_edges = int(left.shape[0])
@@ -906,9 +894,6 @@ def _build_C(points: np.ndarray, L: float,
     edges_dual_length = None
     inverse = None
     uniq_left_arr = uniq_right_arr = uniq_dual_arr = None
-    # Always populate per-triangle areas (cheap; needed by `triangle_kite` weight).
-    tri_areas_full = _triangle_areas_pbc(triangles, points, L) \
-        if triangles.shape[0] > 0 else np.zeros(0, dtype=float)
     if centroids.shape[0] > 0:
         if c_area_mode == "triangle":
             cell_areas = tri_areas_full
