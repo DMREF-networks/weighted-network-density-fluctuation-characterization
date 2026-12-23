@@ -1,6 +1,9 @@
 # The test suite on every branch push, once per voro++ route:
 #   pyvoro  voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
 #   stream  the compiled streaming extension (vendored voro++ 0.5)
+#
+# The jobs run inside the Dockerfile's base image, the reference environment.
+# pyvoro compiled directly on the ubuntu-26.04 runner returns wrong cells.
 name: tests
 
 on:
@@ -19,6 +22,7 @@ jobs:
   tests:
     name: ${{ matrix.route }}
     runs-on: ubuntu-latest
+    container: python:3.10-slim        # keep in step with the Dockerfile's FROM line
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -27,13 +31,11 @@ jobs:
     env:
       WNDFC_NO_STREAM: ${{ matrix.route == 'pyvoro' && '1' || '' }}
       ROUTE: ${{ matrix.route }}
+      PIP_ROOT_USER_ACTION: ignore
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.10"
-          cache: pip
-          cache-dependency-path: requirements-lock.txt
+      - name: Compiler
+        run: apt-get update && apt-get install -y --no-install-recommends build-essential
       - name: Install
         run: |
           python -m pip install -r requirements-lock.txt
