@@ -121,7 +121,8 @@ def test_voronoi_cells_2d():
     areas = np.array([c["volume"] for c in cells])
     assert len(cells) == 100
     assert np.isclose(areas.sum(), L * L)
-    assert np.array_equal(areas, build_network(pts, L, "D").cell_areas)
+    # not bit-equal: the streamed build runs voro++ 0.5, voronoi_cells_2d runs 0.4.6
+    assert np.allclose(areas, build_network(pts, L, "D").cell_areas, rtol=1e-12, atol=0)
 
 
 def test_planar_dual_aliases():
