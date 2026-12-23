@@ -271,15 +271,18 @@ def compute_cells_3d(points: np.ndarray, L: float, *,
 
 def _voropp_compute_3d(points: np.ndarray, L: float):
     import pyvoro
+    from .network import _check_cells_fill
 
     n = int(points.shape[0])
     dispersion = (L * L * L / max(n, 1)) ** (1.0 / 3.0)
-    return pyvoro.compute_voronoi(
+    cells = pyvoro.compute_voronoi(
         points.tolist(),
         limits=[[0.0, float(L)], [0.0, float(L)], [0.0, float(L)]],
         dispersion=float(dispersion),
         periodic=[True, True, True],
     )
+    _check_cells_fill(cells, float(L) ** 3)
+    return cells
 
 
 def _voropp_cell_volumes(cells) -> np.ndarray:

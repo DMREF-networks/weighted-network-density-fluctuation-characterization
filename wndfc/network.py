@@ -126,6 +126,20 @@ class Network2D:
         n_v = len(keys)
         return 2.0 * self.n_edges / n_v if n_v > 0 else 0.0
 
+def _check_cells_fill(cells, measure: float) -> None:
+    """Raise if the voro++ cells pyvoro returned do not fill their box.  A broken
+    pyvoro build returns overlapping cells (seen with pyvoro compiled on an Ubuntu
+    26.04 GitHub runner: areas summing to 29 times the box)."""
+    if not cells:
+        return
+    total = float(sum(c["volume"] for c in cells))
+    if not abs(total - measure) <= 1e-6 * measure:
+        raise RuntimeError(
+            f"pyvoro cells sum to {total:.6g} in a box of {measure:.6g}: this pyvoro build "
+            "returns wrong cells.  Reinstall pyvoro, or run in the container (Dockerfile), "
+            "which is the tested environment.")
+
+
 def voronoi_cells_2d(points: np.ndarray, L: float):
     """The periodic Voronoi cells of ``points`` in the square box of side ``L``, from
     voro++ through pyvoro: a list with one dict per point, in input order, with
@@ -133,7 +147,7 @@ def voronoi_cells_2d(points: np.ndarray, L: float):
     ``adjacent_cell`` and the two ``vertices`` indices of that side), ``volume`` (the
     cell area), ``original`` and ``adjacency``.  Points must be distinct (see
     ``dedup_points_2d``).  The slab half-height is 0.5, or half the mean spacing when
-    the spacing is below 0.5."""
+    the spacing is below 0.5.  Raises RuntimeError if the cells do not fill the box."""
     import pyvoro
 
     n = int(points.shape[0])
@@ -144,13 +158,15 @@ def voronoi_cells_2d(points: np.ndarray, L: float):
     # box with 8192 points takes hours).  Tie the slab to the spacing in that
     # regime only; O(1)-spacing inputs keep their exact floating-point path.
     kw = {"z_height": 0.5 * float(dispersion)} if dispersion < 0.5 else {}
-    return pyvoro.compute_2d_voronoi(
+    cells = pyvoro.compute_2d_voronoi(
         points.tolist(),
         limits=[[0.0, float(L)], [0.0, float(L)]],
         dispersion=float(dispersion),
         periodic=[True, True],
         **kw,
     )
+    _check_cells_fill(cells, float(L) * float(L))
+    return cells
 
 
 _voropp_compute = voronoi_cells_2d                 # private alias: internal callers and tests
@@ -1071,6 +1087,7 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
         cells = pyvoro.compute_2d_voronoi(
             cloud.tolist(), limits=[[float(lo[0]), float(hi[0])], [float(lo[1]), float(hi[1])]],
             dispersion=disp, periodic=[False, False], **kw)
+        _check_cells_fill(cells, float((hi - lo).prod()))
         areas = np.empty(n, dtype=float)
         touches_wall = False
         pairs = set()
