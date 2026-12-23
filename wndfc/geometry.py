@@ -98,6 +98,9 @@ class SimplexMesh:
     opp: Optional[np.ndarray] = None      # 2D only: network edge opposite each corner
 
     def __post_init__(self):
+        object.__setattr__(self, "corners", np.asarray(self.corners, dtype=float))
+        if self.vid is not None:
+            object.__setattr__(self, "vid", np.asarray(self.vid))
         c = self.corners
         if c.ndim != 3 or c.shape[1] - 1 > c.shape[2]:
             raise ValueError(f"corners must be (T, k+1, d) with k <= d; got {c.shape}")
