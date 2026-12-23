@@ -1,4 +1,6 @@
-# The test suite on every branch push.
+# The test suite on every branch push, once per voro++ route:
+#   pyvoro  voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
+#   stream  the compiled streaming extension (vendored voro++ 0.5)
 name: tests
 
 on:
@@ -14,12 +16,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pyvoro:
-    name: pyvoro (voro++ 0.4.6)
+  tests:
+    name: ${{ matrix.route }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [pyvoro, stream]
     env:
-      WNDFC_NO_STREAM: "1"
+      WNDFC_NO_STREAM: ${{ matrix.route == 'pyvoro' && '1' || '' }}
+      ROUTE: ${{ matrix.route }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -31,7 +38,11 @@ jobs:
         run: |
           python -m pip install -r requirements-lock.txt
           python -m pip install --no-deps -e .
-      - name: Backend is pyvoro
-        run: python -c "import wndfc.streaming as s; b = (s.voro_backend(2), s.voro_backend(3)); assert b == ('pyvoro', 'pyvoro'), b"
+      - name: Build the streaming extension
+        if: matrix.route == 'stream'
+        run: python wndfc/streaming/setup.py build_ext --inplace
+      # a failed or missing build must not pass as a silent pyvoro run
+      - name: Check the voro++ route
+        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['ROUTE']}, b"
       - name: Tests
         run: python -m pytest tests -q
