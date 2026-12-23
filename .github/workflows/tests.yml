@@ -1,0 +1,50 @@
+# The test suite on every branch push, once per voro++ route:
+#   pyvoro  voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
+#   stream  the compiled streaming extension (vendored voro++ 0.5)
+#
+# The jobs run inside the Dockerfile's base image, the reference environment.
+# pyvoro compiled directly on the ubuntu-26.04 runner returns wrong cells.
+name: tests
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.route }}
+    runs-on: ubuntu-latest
+    container: python:3.10-slim        # keep in step with the Dockerfile's FROM line
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [pyvoro, stream]
+    env:
+      WNDFC_NO_STREAM: ${{ matrix.route == 'pyvoro' && '1' || '' }}
+      ROUTE: ${{ matrix.route }}
+      PIP_ROOT_USER_ACTION: ignore
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compiler
+        run: apt-get update && apt-get install -y --no-install-recommends build-essential
+      - name: Install
+        run: |
+          python -m pip install -r requirements-lock.txt
+          python -m pip install --no-deps -e .
+      - name: Build the streaming extension
+        if: matrix.route == 'stream'
+        run: python wndfc/streaming/setup.py build_ext --inplace
+      # a failed or missing build must not pass as a silent pyvoro run
+      - name: Check the voro++ route
+        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['ROUTE']}, b"
+      - name: Tests
+        run: python -m pytest tests -q

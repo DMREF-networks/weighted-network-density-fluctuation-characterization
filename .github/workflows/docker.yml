@@ -1,0 +1,22 @@
+# The reference container (Dockerfile): build it and run its default command,
+# the test suite on the streamed route.
+name: container
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: docker build -t wndfc .
+      - name: Tests in the container
+        run: docker run --rm wndfc

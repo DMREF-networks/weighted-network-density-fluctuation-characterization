@@ -142,7 +142,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 
 | Function / Class | Returns / Attributes | Description |
 |---|---|---|
-| `build_network(points, L, ntype, c_area_mode="sec_vor", compute_cell_areas=True)` / `build_network_3d(points, L, ntype, *, compute_cell_volumes=True)` | `Network2D` / `Network3D` | Periodic `D`, `V`, `G`, or `C` network by [voro++](https://github.com/chr1shr/voro) (Rycroft 2009)[^1] via [pyvoro](https://github.com/joe-jordan/pyvoro) or `wndfc`'s streaming interface. |
+| `build_network(points, L, ntype, c_area_mode="sec_vor", compute_cell_areas=True)` / `build_network_3d(points, L, ntype, *, compute_cell_volumes=True)` | `Network2D` / `Network3D` | Periodic `D`, `V`, `G`, or `C` network by [voro++](https://github.com/chr1shr/voro) (Rycroft 2009)[^1] via [pyvoro](https://github.com/joe-jordan/pyvoro)[^2] or `wndfc`'s streaming interface. |
 | `build_from_graph(points, cell, edges, ntype, *, radii=None)` | `Network2D` | `D`, `C`, `V`, or `G` network from a planar graph in any 2D `Cell` (`V` requires triangulation). |
 | `voronoi_cells_general(points, cell, radii=None)` | `(areas, pairs)` | Voronoi/power cell areas `(N,)` and adjacent pairs `(E, 2)` in a general 2D `Cell`. |
 | `Network2D` / `Network3D` | Dataclass | **Fields:** `points`, `generators`, `edges_v1`, `edges_v2` (minimum-imaged), `edges_lengths`, `edges_midpoints`, `edges_left_cell`, `edges_right_cell`, `cell_areas` / `cell_volumes`, `build_diag`.<br>**Properties:** `V`, `n_edges`, `n_cells`, `mean_edge_length`, `mean_edge_length_sq`, `rho_line`, `rho_b`, `coordination`, `edge_moment(theta)`. |
@@ -325,3 +325,5 @@ If you use this code, please cite:
 ```
 
 [^1]: C. H. Rycroft, "VORO++: A three-dimensional Voronoi cell library in C++," Chaos 19, 041111 (2009). doi:10.1063/1.3215722
+
+[^2]: *Install note: pyvoro compiles voro++ from source when it is installed. One such build, on a GitHub-hosted Ubuntu 26.04 runner, returned wrong Voronoi cells. `wndfc` raises an error when the cells pyvoro returns do not fill the box. The container ([`Dockerfile`](Dockerfile)) is the tested environment.*
