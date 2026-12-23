@@ -123,6 +123,7 @@ def test_bad_arguments_raise(call, message):
 def test_simplex_mesh_wraps_the_functions(net):
     X = lift_simplices(net_points, net.triangles, L)
     m = SimplexMesh(X)
+    assert np.array_equal(SimplexMesh(X.tolist()).corners, X)
     assert np.array_equal(m.measure, simplex_measure(X))
     assert np.array_equal(m.circumcentre, power_centers(X))
     assert m.centroid is m.centroid                  # cached
