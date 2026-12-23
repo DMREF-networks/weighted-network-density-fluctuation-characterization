@@ -97,10 +97,19 @@ class SimplexMesh:
     vid: Optional[np.ndarray] = None      # (T, k+1) ids into the network's points
     opp: Optional[np.ndarray] = None      # 2D only: network edge opposite each corner
 
+    def __post_init__(self):
+        c = self.corners
+        if c.ndim != 3 or c.shape[1] - 1 > c.shape[2]:
+            raise ValueError(f"corners must be (T, k+1, d) with k <= d; got {c.shape}")
+        if self.vid is not None and self.vid.shape != c.shape[:2]:
+            raise ValueError(f"vid must be {c.shape[:2]}; got {self.vid.shape}")
+
     @classmethod
-    def from_ids(cls, points, ids, box): ...
+    def from_ids(cls, points, ids, box):
+        return cls(lift_simplices(points, ids, box), vid=np.asarray(ids))
     @classmethod
-    def from_faces(cls, net): ...         # 2D D network, exact lift
+    def from_faces(cls, net):         # 2D D network, exact lift
+        raise NotImplementedError("from_faces: needs vert_ids from face_polygons")
 
     @cached_property
     def centroid(self): return self.corners.mean(axis=1)
