@@ -7,7 +7,7 @@ import numpy as np
 
 from .pbc import (Cell, CellLike, cell_volume, min_image_delta, periodic_pairs,
                   shift_vectors, wrap_to_box)
-
+from .geometry import lift_simplices
 
 @dataclass
 class Network2D:
@@ -852,13 +852,7 @@ def _triangle_centroids_pbc(triangles: np.ndarray,
                             points: np.ndarray, L: float) -> np.ndarray:
     if triangles.shape[0] == 0:
         return np.zeros((0, 2), dtype=float)
-    a = points[triangles[:, 0]]
-    b = points[triangles[:, 1]]
-    c = points[triangles[:, 2]]
-    b_un = a + min_image_delta(b - a, L)
-    c_un = a + min_image_delta(c - a, L)
-    cents = (a + b_un + c_un) / 3.0
-    return wrap_to_box(cents, L)
+    return wrap_to_box(lift_simplices(points, triangles, L).mean(axis=1), L)
 
 
 def _triangle_areas_pbc(triangles: np.ndarray,
