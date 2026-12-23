@@ -14,7 +14,7 @@ if ROOT not in sys.path:
 
 from wndfc.generators import poisson_2d, poisson_3d                                     # noqa: E402
 from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,           # noqa: E402
-                           dedup_points_2d, voronoi_cells_2d)
+                           dedup_points_2d, voronoi_cells_2d, voronoi_cells_general)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
 import wndfc                                                                            # noqa: E402
@@ -123,6 +123,31 @@ def test_voronoi_cells_2d():
     assert np.isclose(areas.sum(), L * L)
     # not bit-equal: the streamed build runs voro++ 0.5, voronoi_cells_2d runs 0.4.6
     assert np.allclose(areas, build_network(pts, L, "D").cell_areas, rtol=1e-12, atol=0)
+
+
+def _one_cell_inflated(compute):
+    def broken(*args, **kwargs):
+        cells = compute(*args, **kwargs)
+        cells[0]["volume"] *= 30.0
+        return cells
+    return broken
+
+
+def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
+    """A miscompiled pyvoro returns overlapping cells; that is an error, not a result."""
+    import pyvoro
+    pts = poisson_2d(100, 10.0, seed=1)
+    assert len(voronoi_cells_2d(pts, 10.0)) == 100                 # a sound build passes
+    with monkeypatch.context() as m:
+        m.setattr(pyvoro, "compute_2d_voronoi", _one_cell_inflated(pyvoro.compute_2d_voronoi))
+        with pytest.raises(RuntimeError, match="pyvoro cells sum to"):
+            voronoi_cells_2d(pts, 10.0)
+        with pytest.raises(RuntimeError, match="pyvoro cells sum to"):
+            voronoi_cells_general(pts, Cell([[10.0, 0.0], [3.0, 8.0]]))
+    with monkeypatch.context() as m:
+        m.setattr(pyvoro, "compute_voronoi", _one_cell_inflated(pyvoro.compute_voronoi))
+        with pytest.raises(RuntimeError, match="pyvoro cells sum to"):
+            network_3d._voropp_compute_3d(poisson_3d(64, 4.0, seed=1), 4.0)
 
 
 def test_planar_dual_aliases():
