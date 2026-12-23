@@ -7,7 +7,7 @@ import numpy as np
 
 from .pbc import (Cell, CellLike, cell_volume, min_image_delta, periodic_pairs,
                   shift_vectors, wrap_to_box)
-from .geometry import SimplexMesh
+from .geometry import SimplexMesh, lift_simplices, power_centers
 
 
 @dataclass
@@ -796,30 +796,15 @@ def _build_V(points: np.ndarray, L: float,
     return net
 
 
-def _triangle_circumcenter_pbc_2d(generators: np.ndarray, tri: np.ndarray,
-                                  L: float) -> np.ndarray:
-    """2D Delaunay triangle circumcenter under PBC, anchored on first generator."""
-    p0 = generators[tri[0]]
-    p1 = p0 + min_image_delta(generators[tri[1]] - p0, L)
-    p2 = p0 + min_image_delta(generators[tri[2]] - p0, L)
-    A = 2.0 * np.array([p1 - p0, p2 - p0])
-    b = np.array([np.dot(p1, p1) - np.dot(p0, p0),
-                  np.dot(p2, p2) - np.dot(p0, p0)])
-    try:
-        return np.linalg.solve(A, b)
-    except np.linalg.LinAlgError:
-        return (p0 + p1 + p2) / 3.0
-
-
 def _all_triangle_circumcenters_pbc_2d(generators: np.ndarray,
                                        triangles: np.ndarray,
                                        L: float) -> np.ndarray:
+    """Circumcenters of the 2D Delaunay triangles under PBC, wrapped into the
+    box; a collinear triangle gets its centroid."""
     if triangles.shape[0] == 0:
         return np.zeros((0, 2), dtype=float)
-    out = np.empty((triangles.shape[0], 2), dtype=float)
-    for i, tri in enumerate(triangles):
-        out[i] = _triangle_circumcenter_pbc_2d(generators, tri, L)
-    return wrap_to_box(out, L)
+    corners = lift_simplices(generators, triangles, L)
+    return wrap_to_box(power_centers(corners, degenerate="centroid"), L)
 
 
 def _delaunay_triangles(cells) -> np.ndarray:
