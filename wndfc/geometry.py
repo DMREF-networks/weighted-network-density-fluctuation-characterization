@@ -16,8 +16,12 @@ def lift_simplices(points, ids, box):              # (T, k+1) ids -> (T, k+1, d)
     """
     points = np.asarray(points, dtype=float)
     ids = np.asarray(ids)
-    p0 = points[ids[:, :1]]
-    return p0 + min_image_delta(points[ids] - p0, box)
+    out = np.empty(ids.shape + points.shape[1:], dtype=float)
+    p0 = points[ids[:, 0]]
+    out[:, 0] = p0
+    for j in range(1, ids.shape[1]):               # one corner at a time: lower peak memory
+        out[:, j] = p0 + min_image_delta(points[ids[:, j]] - p0, box)
+    return out
 
 
 def simplex_measure(corners, signed=False):
