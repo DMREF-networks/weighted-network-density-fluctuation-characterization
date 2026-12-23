@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+Shared simplex geometry. Sites of 2D V networks move by about 1e-12;
+everything else is identical to 4.4.0.
+
+### Added
+
+- `geometry.lift_simplices`: corner positions of periodic simplices, each
+  simplex in one image.
+- `geometry.simplex_measure`: segment lengths, triangle areas (2D or 3D) and
+  tetrahedron volumes, signed on request.
+- `geometry.power_centers`: power centres of 2D triangles (circumcentres
+  when no weights are given). `degenerate` chooses what a collinear triangle
+  gets: an error, NaN or its centroid.
+- `geometry.SimplexMesh`: lifted corners with cached `centroid`, `measure`
+  and `circumcentre`. `SimplexMesh.from_ids` builds one from vertex ids.
+
+All four are also exported from the top-level package.
+
+### Changed
+
+- The 2D V builder computes its circumcentres in one vectorised call (about
+  200 times faster on 100,000 triangles). Sites move by about 1e-12, weights
+  by under 1e-12 relative and chi by under 1e-13 relative; the sites and
+  edges themselves are the same. A triangle whose doubled area is below 1e-12
+  of its squared edge lengths now gets its centroid; before, only an exactly
+  singular one did.
+- The 2D C builder and the 3D tet centroids use the shared lift. Their output
+  is identical.
+
 ## 4.4.0
 
 A public API for programs that build on wndfc. No numerical change. Arrays and metadata values are identical to 4.3.0.
