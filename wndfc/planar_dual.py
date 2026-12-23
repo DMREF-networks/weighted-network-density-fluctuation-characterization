@@ -433,3 +433,4 @@ def face_polygons(net: Network2D) -> Dict:
                 n_faces=F,
                 n_homology=int(is_homology.sum()),
                 n_small_faces=int(is_small.sum()))
+    
