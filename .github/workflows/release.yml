@@ -1,0 +1,61 @@
+# A version tag (v4.5.0) publishes the GitHub release and the container image.
+# Nothing is published unless the tag, __version__ and pyproject.toml agree,
+# CHANGELOG.md has a section for the version, and the suite passes in the image.
+#
+# A manual run is a dry run: the same checks, build and tests, nothing published.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write        # create the release
+      packages: write        # push the image
+    env:
+      PUBLISH: ${{ github.event_name == 'push' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version gate
+        id: gate
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          version=$(python3 .github/scripts/release_check.py "$TAG" release_notes.md)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "Release $version" >> "$GITHUB_STEP_SUMMARY"
+          cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${{ steps.gate.outputs.version }}" \
+            -t "${{ steps.gate.outputs.image }}:${{ steps.gate.outputs.version }}" .
+
+      - name: Tests in the image
+        run: docker run --rm "${{ steps.gate.outputs.image }}:${{ steps.gate.outputs.version }}"
+
+      - name: Create the GitHub release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "${{ steps.gate.outputs.version }}" --notes-file release_notes.md
+
+      - name: Push the image
+        if: env.PUBLISH == 'true'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${{ steps.gate.outputs.image }}:${{ steps.gate.outputs.version }}"
