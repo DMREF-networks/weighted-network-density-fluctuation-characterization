@@ -348,6 +348,8 @@ def face_polygons(net: Network2D) -> Dict:
                      id carrying each boundary segment
                      ``verts[k] -> verts[(k+1) % n_v]``. ``None`` for
                      homology cycles.
+      vert_ids     : list (len F) of (n_v,) int arrays -- the network vertex
+                     at each verts[k]. None for homology cycles.
       area         : (F,) abs shoelace area (0 for homology / small faces)
       centroid     : (F, 2) signed-fan polygon centroid wrapped into the
                      periodic cell
@@ -362,7 +364,7 @@ def face_polygons(net: Network2D) -> Dict:
     """
     n_edges = int(net.n_edges)
     if n_edges == 0:
-        return dict(verts=[], edge_ids=[],
+        return dict(verts=[], vert_ids=[], edge_ids=[],
                     area=np.zeros(0, dtype=float),
                     centroid=np.zeros((0, 2), dtype=float),
                     centroid_lift=np.zeros((0, 2), dtype=float),
@@ -381,6 +383,7 @@ def face_polygons(net: Network2D) -> Dict:
     F = len(faces)
 
     verts_out: List = [None] * F
+    vert_ids_out: List = [None] * F
     edge_ids_out: List = [None] * F
     area = np.zeros(F, dtype=float)
     centroid = np.zeros((F, 2), dtype=float)
@@ -396,6 +399,7 @@ def face_polygons(net: Network2D) -> Dict:
         n = hes.shape[0]
         verts = _lift_face_verts(pts, hes, he_tail, he_shift, L)
         verts_out[fi] = verts
+        vert_ids_out[fi] = he_tail[hes].astype(np.int64)
         edge_ids_out[fi] = (hes % n_edges).astype(np.int64)
         if n < 3:
             is_small[fi] = True
@@ -422,6 +426,7 @@ def face_polygons(net: Network2D) -> Dict:
         centroid[fi] = wrap_to_box(c[None, :], L)[0]
 
     return dict(verts=verts_out,
+                vert_ids=vert_ids_out,
                 edge_ids=edge_ids_out,
                 area=area,
                 centroid=centroid,
