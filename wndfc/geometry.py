@@ -115,8 +115,15 @@ class SimplexMesh:
     def from_ids(cls, points, ids, box):
         return cls(lift_simplices(points, ids, box), vid=np.asarray(ids))
     @classmethod
-    def from_faces(cls, net):         # 2D D network, exact lift
-        raise NotImplementedError("from_faces: needs vert_ids from face_polygons")
+    def from_faces(cls, net):
+        from .planar_dual import face_polygons        # planar_dual imports network, which imports geometry
+        fp = face_polygons(net)
+        if fp["is_homology"].any() or any(v is None or v.shape[0] != 3 for v in fp["verts"]):
+            raise ValueError("from_faces needs a triangulation (every face a triangle)")
+        edges = np.stack(fp["edge_ids"])              # (F, 3): edge from corner i to i+1
+        return cls(np.stack(fp["verts"]),             # (F, 3, 2) lifted corners
+                vid=np.stack(fp["vert_ids"]),         # (F, 3)
+                opp=np.roll(edges, -1, axis=1))       # (F, 3): edge opposite corner i
 
     @cached_property
     def centroid(self): return self.corners.mean(axis=1)
