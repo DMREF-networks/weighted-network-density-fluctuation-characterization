@@ -10,10 +10,11 @@ h_w(r)), and the small-R analytic library.
 """
 from __future__ import annotations
 
-__version__ = "4.4.0"                      # the same string as pyproject.toml's version
+__version__ = "4.5.0"                      # the same string as pyproject.toml's version
 
 from .network import Network2D, build_network, build_from_graph, voronoi_cells_general
 from .network_3d import Network3D, build_network_3d
+from .geometry import SimplexMesh, lift_simplices, power_centers, simplex_measure
 from .generators import poisson_2d, poisson_3d, url_2d, url_3d, hip_2d, hip_m_for_target_n
 from .loaders import load_points_2d, load_points_3d, load_packing, load_lattice, load_edges, load_radii
 from .weight_names import WEIGHTS, SCHEME, WEIGHT_ALIASES, weight_tag, dir_tag, resolve_weight
@@ -41,6 +42,7 @@ __all__ = [
     "poisson_2d", "poisson_3d", "url_2d", "url_3d", "hip_2d", "hip_m_for_target_n",
     "load_points_2d", "load_points_3d", "load_packing", "load_lattice", "load_edges", "load_radii",
     "build_from_graph", "voronoi_cells_general",
+    "SimplexMesh", "lift_simplices", "simplex_measure", "power_centers",
     "WEIGHTS", "SCHEME", "WEIGHT_ALIASES", "weight_tag", "dir_tag", "resolve_weight",
     "compute_weights", "compute_weights_3d",
     "ChiEll2D", "chi_ell_modes", "compute_chi_ell", "reciprocal_lattice", "shell_bin",

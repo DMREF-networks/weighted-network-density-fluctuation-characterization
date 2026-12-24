@@ -7,6 +7,7 @@ import numpy as np
 
 from .pbc import (Cell, CellLike, cell_volume, min_image_delta, periodic_pairs,
                   shift_vectors, wrap_to_box)
+from .geometry import SimplexMesh, lift_simplices, power_centers
 
 
 @dataclass
@@ -811,30 +812,15 @@ def _build_V(points: np.ndarray, L: float,
     return net
 
 
-def _triangle_circumcenter_pbc_2d(generators: np.ndarray, tri: np.ndarray,
-                                  L: float) -> np.ndarray:
-    """2D Delaunay triangle circumcenter under PBC, anchored on first generator."""
-    p0 = generators[tri[0]]
-    p1 = p0 + min_image_delta(generators[tri[1]] - p0, L)
-    p2 = p0 + min_image_delta(generators[tri[2]] - p0, L)
-    A = 2.0 * np.array([p1 - p0, p2 - p0])
-    b = np.array([np.dot(p1, p1) - np.dot(p0, p0),
-                  np.dot(p2, p2) - np.dot(p0, p0)])
-    try:
-        return np.linalg.solve(A, b)
-    except np.linalg.LinAlgError:
-        return (p0 + p1 + p2) / 3.0
-
-
 def _all_triangle_circumcenters_pbc_2d(generators: np.ndarray,
                                        triangles: np.ndarray,
                                        L: float) -> np.ndarray:
+    """Circumcenters of the 2D Delaunay triangles under PBC, wrapped into the
+    box; a collinear triangle gets its centroid."""
     if triangles.shape[0] == 0:
         return np.zeros((0, 2), dtype=float)
-    out = np.empty((triangles.shape[0], 2), dtype=float)
-    for i, tri in enumerate(triangles):
-        out[i] = _triangle_circumcenter_pbc_2d(generators, tri, L)
-    return wrap_to_box(out, L)
+    corners = lift_simplices(generators, triangles, L)
+    return wrap_to_box(power_centers(corners, degenerate="centroid"), L)
 
 
 def _delaunay_triangles(cells) -> np.ndarray:
@@ -862,29 +848,6 @@ def _delaunay_triangles(cells) -> np.ndarray:
     if not triangles:
         return np.zeros((0, 3), dtype=np.int64)
     return np.asarray(sorted(triangles), dtype=np.int64)
-
-
-def _triangle_centroids_pbc(triangles: np.ndarray,
-                            points: np.ndarray, L: float) -> np.ndarray:
-    if triangles.shape[0] == 0:
-        return np.zeros((0, 2), dtype=float)
-    a = points[triangles[:, 0]]
-    b = points[triangles[:, 1]]
-    c = points[triangles[:, 2]]
-    b_un = a + min_image_delta(b - a, L)
-    c_un = a + min_image_delta(c - a, L)
-    cents = (a + b_un + c_un) / 3.0
-    return wrap_to_box(cents, L)
-
-
-def _triangle_areas_pbc(triangles: np.ndarray,
-                        points: np.ndarray, L: float) -> np.ndarray:
-    if triangles.shape[0] == 0:
-        return np.zeros(0, dtype=float)
-    a = points[triangles[:, 0]]
-    ab = min_image_delta(points[triangles[:, 1]] - a, L)
-    ac = min_image_delta(points[triangles[:, 2]] - a, L)
-    return 0.5 * np.abs(ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0])
 
 
 def _triangle_adjacency(triangles: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -919,7 +882,11 @@ def _build_C(points: np.ndarray, L: float,
     else:
         cells = _voropp_compute(points, L)
         triangles = _delaunay_triangles(cells)
-    centroids = _triangle_centroids_pbc(triangles, points, L)
+    mesh = SimplexMesh.from_ids(points, triangles, L)
+    centroids = wrap_to_box(mesh.centroid, L)
+    # Per-triangle areas are always populated (cheap; needed by `triangle_kite` weight).
+    tri_areas_full = mesh.measure
+    del mesh                   # the lifted corners are not needed past here
 
     left, right = _triangle_adjacency(triangles)
     n_edges = int(left.shape[0])
@@ -928,9 +895,6 @@ def _build_C(points: np.ndarray, L: float,
     edges_dual_length = None
     inverse = None
     uniq_left_arr = uniq_right_arr = uniq_dual_arr = None
-    # Always populate per-triangle areas (cheap; needed by `triangle_kite` weight).
-    tri_areas_full = _triangle_areas_pbc(triangles, points, L) \
-        if triangles.shape[0] > 0 else np.zeros(0, dtype=float)
     if centroids.shape[0] > 0:
         if c_area_mode == "triangle":
             cell_areas = tri_areas_full

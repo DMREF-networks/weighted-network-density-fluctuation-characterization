@@ -14,7 +14,7 @@ if ROOT not in sys.path:
 
 from wndfc.generators import poisson_2d, poisson_3d                                     # noqa: E402
 from wndfc.network import (_dedup_points_2d, _voropp_compute, build_network,           # noqa: E402
-                           dedup_points_2d, voronoi_cells_2d, voronoi_cells_general)
+                           dedup_points_2d, voronoi_cells_2d, voronoi_cells_general, Network2D)
 from wndfc.network_3d import build_network_3d                                           # noqa: E402
 from wndfc.pbc import Cell                                                              # noqa: E402
 import wndfc                                                                            # noqa: E402
@@ -175,6 +175,51 @@ def test_half_edge_faces(ntype):
         areas.append(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
     assert np.isclose(sum(areas), L * L)
     assert np.allclose(areas, planar_dual.face_polygons(net)["area"])
+
+
+@pytest.mark.parametrize("ntype", ["D", "G", "C", "V"])
+def test_face_polygons_vert_ids(ntype):
+    L = 10.0
+    net = build_network(poisson_2d(100, L, seed=1), L, ntype)
+    fp = planar_dual.face_polygons(net)
+    left, right = net.edges_left_cell, net.edges_right_cell
+
+    assert len(fp["vert_ids"]) == fp["n_faces"]
+    for verts, vid, eid in zip(fp["verts"], fp["vert_ids"], fp["edge_ids"]):
+        assert vid.shape == eid.shape == (verts.shape[0],)
+        # each lifted corner is its network point, moved by whole box lengths
+        s = (verts - net.points[vid]) / L
+        assert np.allclose(s, np.round(s), atol=1e-12)
+        # edge_ids[k] joins corner k and corner k + 1
+        ends = np.sort(np.stack([left[eid], right[eid]]), axis=0)
+        assert np.array_equal(ends, np.sort(np.stack([vid, np.roll(vid, -1)]), axis=0))
+
+
+def test_face_polygons_vert_ids_is_the_shared_vertex():
+    """On a triangulation, corner k is the vertex shared by edges k - 1 and k
+    (how bary_cell_moments used to recover it)."""
+    L = 10.0
+    net = build_network(poisson_2d(100, L, seed=1), L, "D")
+    fp = planar_dual.face_polygons(net)
+    E, VID = np.stack(fp["edge_ids"]), np.stack(fp["vert_ids"])
+    left, right = net.edges_left_cell, net.edges_right_cell
+    for i in range(3):
+        lp, rp = left[E[:, i - 1]], right[E[:, i - 1]]
+        shared = np.where((lp == left[E[:, i]]) | (lp == right[E[:, i]]), lp, rp)
+        assert np.array_equal(shared, VID[:, i])
+
+
+def test_face_polygons_empty_network_has_the_same_keys():
+    L = 10.0
+    full = planar_dual.face_polygons(build_network(poisson_2d(100, L, seed=1), L, "D"))
+    z, zi = np.zeros((0, 2)), np.zeros(0, dtype=np.int64)
+    empty_net = Network2D(L=L, ntype="D", points=np.zeros((3, 2)), edges_v1=z, edges_v2=z,
+                          edges_lengths=np.zeros(0),
+                          edges_left_cell=zi, edges_right_cell=zi,
+                          cell_areas=np.zeros(3), cell_star_lengths=np.zeros(3))
+    empty = planar_dual.face_polygons(empty_net)
+    assert set(empty) == set(full)
+    assert empty["vert_ids"] == []
 
 
 def test_disk_segment_clip():
