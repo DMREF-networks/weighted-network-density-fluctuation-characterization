@@ -621,49 +621,6 @@ def _triangle_areas_pbc(generators: np.ndarray, triples: np.ndarray,
     return 0.5 * np.sqrt(np.einsum("ij,ij->i", c, c))
 
 
-def _tet_circumcenter_pbc(generators: np.ndarray, tet: np.ndarray,
-                          L: float) -> np.ndarray:
-    """Circumcenter of a Delaunay tet under PBC, anchored on its first generator.
-
-    Solves |c - p_i|^2 = |c - p_0|^2 for i = 1..3, which expands to a 3x3
-    linear system A c = b where rows of A are 2*(p_i - p_0) and the
-    right-hand side is |p_i|^2 - |p_0|^2 (computed in unwrapped coords).
-    """
-    p0 = generators[tet[0]]
-    p_un = np.empty((4, 3), dtype=float)
-    p_un[0] = p0
-    for k in range(1, 4):
-        p_un[k] = p0 + min_image_delta(generators[tet[k]] - p0, L)
-    A = 2.0 * (p_un[1:] - p_un[0])
-    b = np.einsum("ij,ij->i", p_un[1:], p_un[1:]) - np.dot(p_un[0], p_un[0])
-    try:
-        c = np.linalg.solve(A, b)
-    except np.linalg.LinAlgError:
-        c = p_un.mean(axis=0)
-    return c
-
-
-def _all_tet_circumcenters_pbc(generators: np.ndarray, tets: np.ndarray,
-                               L: float) -> np.ndarray:
-    if tets.shape[0] == 0:
-        return np.zeros((0, 3), dtype=float)
-    out = np.empty((tets.shape[0], 3), dtype=float)
-    for i, tet in enumerate(tets):
-        out[i] = _tet_circumcenter_pbc(generators, tet, L)
-    return wrap_to_box(out, L)
-
-
-def _triangle_to_tets(tets: np.ndarray) -> dict:
-    """Map each Delaunay triangle (sorted 3-cell tuple) -> list of incident tets."""
-    tri_map: dict = {}
-    for ti, tet in enumerate(tets):
-        a, b, c, d = (int(tet[0]), int(tet[1]), int(tet[2]), int(tet[3]))
-        for face in ((a, b, c), (a, b, d), (a, c, d), (b, c, d)):
-            key = tuple(sorted(face))
-            tri_map.setdefault(key, []).append(ti)
-    return tri_map
-
-
 def _build_V3(points: np.ndarray, L: float,
               *, compute_cell_volumes: bool = True) -> Network3D:
     """V-tessellation under the net_vor convention.
@@ -697,8 +654,8 @@ def _build_V3(points: np.ndarray, L: float,
     # --- V-vertices from voro++ verts, single source ---
     # Identity AND geometry both come from the voro++ Voronoi vertices
     # (periodically deduped), never re-solved circumcenters. Re-solving
-    # circumcenters from _delaunay_tets_3d + _tet_circumcenter_pbc
-    # (np.linalg.solve) returns garbage on the near-flat tets that URL's
+    # circumcenters from the Delaunay tets (a 3x3 np.linalg.solve per tet,
+    # as an earlier version did) returns garbage on the near-flat tets that URL's
     # lattice-derived connectivity yields even at FULL displacement (a=1) ->
     # phase e^{ikr} (circumcenter) and edge-delta (voro++ vert) disagree ->
     # broadband low-k spike that vertex dedup cannot catch (garbage
