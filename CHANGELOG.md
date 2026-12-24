@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.5.0
 
 Shared simplex geometry. Sites of 2D V networks move by about 1e-12;
 everything else is identical to 4.4.0.
@@ -15,12 +15,25 @@ everything else is identical to 4.4.0.
   when no weights are given). `degenerate` chooses what a collinear triangle
   gets: an error, NaN or its centroid.
 - `geometry.SimplexMesh`: lifted corners with cached `centroid`, `measure`
-  and `circumcentre`. `SimplexMesh.from_ids` builds one from vertex ids.
+  and `circumcentre`. `SimplexMesh.from_ids` builds one from vertex ids,
+  lifting each corner to its nearest image. `SimplexMesh.from_faces` builds
+  one from the faces of a triangulated 2D network, lifted along the face
+  walk, and also fills `vid` (the vertex at each corner) and `opp` (the edge
+  opposite each corner).
+- `planar_dual.face_polygons` returns a new key, `vert_ids`: the network
+  vertex at each corner of each face, aligned with `verts`.
 
-All four are also exported from the top-level package.
+The four geometry names are also exported from the top-level package.
 
 ### Changed
 
+- `moment_weights.bary_cell_moments` reads corner vertices from `vert_ids`.
+  Its output is identical.
+- Cells returned by pyvoro are checked to fill the box. `voronoi_cells_2d`,
+  `voronoi_cells_general` and the 3D pyvoro pass raise `RuntimeError` when
+  the cell areas (or volumes) differ from the box by more than 1e-6
+  relative. A pyvoro build compiled on one Linux system returned overlapping
+  cells; a sound build is unaffected.
 - The 2D V builder computes its circumcentres in one vectorised call (about
   200 times faster on 100,000 triangles). Sites move by about 1e-12, weights
   by under 1e-12 relative and chi by under 1e-13 relative; the sites and
@@ -29,6 +42,12 @@ All four are also exported from the top-level package.
   singular one did.
 - The 2D C builder and the 3D tet centroids use the shared lift. Their output
   is identical.
+
+### Removed
+
+- `network_3d._tet_circumcenter_pbc`, `_all_tet_circumcenters_pbc` and
+  `_triangle_to_tets`: unused since the 3D V builder began taking its
+  vertices from voro++. No public name is affected.
 
 ## 4.4.0
 
