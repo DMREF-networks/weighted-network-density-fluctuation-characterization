@@ -136,5 +136,36 @@ def test_simplex_mesh_wraps_the_functions(net):
         SimplexMesh(np.zeros((4, 2)))
     with pytest.raises(ValueError, match="vid must be"):
         SimplexMesh(X, vid=np.zeros((5, 3), dtype=int))
-    with pytest.raises(NotImplementedError):
-        SimplexMesh.from_faces(net)
+
+
+# 7. SimplexMesh.from_faces: the faces of a D network as one mesh; corners, vid and
+#    opp line up, the triangles are those of from_ids, and a non-triangulation raises
+def test_simplex_mesh_from_faces(net):
+    d_net = build_network(net_points, L, "D")
+    mesh = SimplexMesh.from_faces(d_net)
+    assert mesh.vid is not None and mesh.opp is not None
+    T = 2 * N                                            # a triangulated torus has 2 faces per vertex
+
+    assert mesh.corners.shape == (T, 3, 2)
+    assert mesh.vid.shape == mesh.opp.shape == (T, 3)
+    assert np.isclose(mesh.measure.sum(), L * L)
+
+    # each corner is its network point, moved by whole box lengths
+    s = (mesh.corners - d_net.points[mesh.vid]) / L
+    assert np.allclose(s, np.round(s), atol=1e-12)
+
+    # opp[:, i] is the edge not touching corner i; every edge is opposite two corners
+    left, right = d_net.edges_left_cell, d_net.edges_right_cell
+    assert np.all((left[mesh.opp] != mesh.vid) & (right[mesh.opp] != mesh.vid))
+    assert np.all(np.bincount(mesh.opp.ravel(), minlength=d_net.n_edges) == 2)
+
+    # the same triangles, with the same areas, as the Delaunay list lifted by from_ids
+    ref = SimplexMesh.from_ids(net_points, net.triangles, L)
+    assert ref.vid is not None
+    key, ref_key = np.sort(mesh.vid, axis=1), np.sort(ref.vid, axis=1)
+    order, ref_order = np.lexsort(key.T), np.lexsort(ref_key.T)
+    assert np.array_equal(key[order], ref_key[ref_order])
+    assert np.allclose(mesh.measure[order], ref.measure[ref_order])
+
+    with pytest.raises(ValueError, match="triangulation"):
+        SimplexMesh.from_faces(build_network(net_points, L, "G"))
