@@ -70,8 +70,7 @@ def bary_cell_moments(net: Network2D) -> Tuple[np.ndarray, np.ndarray, np.ndarra
         raise ValueError("d2_ring needs the D network of a triangulation (every face a triangle)")
     P = np.stack(fp["verts"])                                    # (F, 3, 2) lifted corners
     E = np.stack(fp["edge_ids"]).astype(np.int64)                # (F, 3) edge of p_i -> p_{i+1}
-    left = np.asarray(net.edges_left_cell, dtype=np.int64)
-    right = np.asarray(net.edges_right_cell, dtype=np.int64)
+    VID = np.stack(fp["vert_ids"])                               # (F, 3) vertex at corner i
     n_v, n_e = int(net.points.shape[0]), int(net.n_edges)
     A = np.zeros(n_v)
     M1 = np.zeros((n_v, 2))
@@ -79,9 +78,8 @@ def bary_cell_moments(net: Network2D) -> Tuple[np.ndarray, np.ndarray, np.ndarra
     half_kite = np.zeros(n_e)
     g = P.mean(axis=1)
     for i in range(3):
-        e_next, e_prev = E[:, i], E[:, i - 1]
-        lp, rp = left[e_prev], right[e_prev]
-        vid = np.where((lp == left[e_next]) | (lp == right[e_next]), lp, rp)   # corner vertex
+        e_next = E[:, i]
+        vid = VID[:, i]                                          # corner vertex
         p = P[:, i]
         m_next = 0.5 * (p + P[:, (i + 1) % 3]) - p
         m_prev = 0.5 * (p + P[:, i - 1]) - p
