@@ -64,7 +64,6 @@ def test_d2_ring_through_the_pipeline(pts):
         assert info["tiling_resid"] <= TILING_TOL
 
 
-@pytest.mark.pyvoro_only
 def test_d2_ring_rejects_other_networks_3d_and_general_cells(pts):
     for nt in ("V", "G", "C"):
         with pytest.raises(ValueError):

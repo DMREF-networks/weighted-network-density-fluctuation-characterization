@@ -118,7 +118,6 @@ def test_triangulation_route_matches_square_tessellation(net_sq):
 # 5. a sheared cell holding the SAME point pattern mapped affinely: the general
 #    sigma^2 kernel, the general h_w route and the general tiling all agree with
 #    themselves (Parseval bridge vs direct) and the chi at k=0+ matches the sum rule
-@pytest.mark.pyvoro_only
 def test_general_cell_invariants():
     c = Cell(SHEAR * 18.0)
     rng = np.random.default_rng(SEED)

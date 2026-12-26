@@ -155,11 +155,15 @@ def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
 def test_missing_pyvoro_says_how_to_get_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyvoro", None)        # makes "import pyvoro" raise ImportError
     monkeypatch.setattr(streaming, "AVAILABLE_2D", False)   # and no streamed route to fall back on
+    monkeypatch.setattr(streaming, "AVAILABLE_BOX_2D", False)
     with pytest.raises(ImportError, match=r"\[pyvoro\]"):
         voronoi_cells_2d(poisson_2d(20, 5.0, seed=1), 5.0)
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):
+        voronoi_cells_general(poisson_2d(20, 5.0, seed=1), 5.0)
 
 
 needs_stream_2d = pytest.mark.skipif(not streaming.AVAILABLE_2D, reason="2D streaming extension not built")
+needs_box_2d = pytest.mark.skipif(not streaming.AVAILABLE_BOX_2D, reason="2D streaming extension has no box pass")
 
 
 @pytest.mark.pyvoro
@@ -204,20 +208,33 @@ def test_voronoi_cells_2d_without_pyvoro(monkeypatch):
 
 
 @pytest.mark.pyvoro
-@needs_stream_2d
-def test_square_general_cell_without_pyvoro(monkeypatch):
-    """voronoi_cells_general on a square cell: the streamed periodic pass gives pyvoro's cells."""
-    L = 10.0
-    pts = poisson_2d(150, L, seed=2)
-    areas_ref, pairs_ref = voronoi_cells_general(pts, Cell.square(L))
+@needs_box_2d
+@pytest.mark.parametrize("case", ["square", "sheared", "square radii", "sheared radii"])
+def test_general_cells_without_pyvoro_match_pyvoro(case, monkeypatch):
+    """Without pyvoro, voronoi_cells_general runs on the streamed box pass: the same cells."""
+    cell = Cell(np.array([[10.0, 0.0], [3.0, 8.0]])) if "sheared" in case else Cell.square(10.0)
+    pts = (poisson_2d(150, 10.0, seed=2) / 10.0) @ cell.A
+    radii = np.random.default_rng(3).uniform(0.05, 0.3, 150) if "radii" in case else None
+    areas_ref, pairs_ref = voronoi_cells_general(pts, cell, radii)
     monkeypatch.setitem(sys.modules, "pyvoro", None)
-    for cell in (Cell.square(L), L):
-        areas, pairs = voronoi_cells_general(pts, cell)
-        assert np.allclose(areas, areas_ref, rtol=1e-12, atol=0) and np.array_equal(pairs, pairs_ref)
-    with pytest.raises(ImportError, match=r"\[pyvoro\]"):                # a sheared cell still needs pyvoro
-        voronoi_cells_general(pts, Cell([[10.0, 0.0], [3.0, 8.0]]))
-    with pytest.raises(ImportError, match=r"\[pyvoro\]"):                # and so do radii
-        voronoi_cells_general(pts, Cell.square(L), np.full(150, 0.1))
+    areas, pairs = voronoi_cells_general(pts, cell, radii)
+    assert np.isclose(areas.sum(), cell.V)
+    assert np.allclose(areas, areas_ref, rtol=1e-11, atol=0) and np.array_equal(pairs, pairs_ref)
+
+
+@needs_box_2d
+def test_stream_cells_box_2d():
+    pts = poisson_2d(60, 4.0, seed=5)
+    areas, rec_cell, rec_nbr, n_done = streaming.stream_cells_box_2d(pts, (0.0, 0.0), (4.0, 4.0))
+    assert n_done == 60 and np.isclose(areas.sum(), 16.0)
+    assert set(rec_cell.tolist()) == set(range(60)) and rec_nbr.max() < 60
+    assert (rec_nbr < 0).any()                                         # cells on a wall say so
+    inner = rec_nbr >= 0                                               # and neighbours are mutual
+    assert set(zip(rec_cell[inner].tolist(), rec_nbr[inner].tolist())) == set(zip(rec_nbr[inner].tolist(), rec_cell[inner].tolist()))
+    a2, c2, _, n2 = streaming.stream_cells_box_2d(pts, (0.0, 0.0), (4.0, 4.0), radii=np.full(60, 0.2), n_keep=10)
+    assert n2 == 60 and np.allclose(a2, areas, rtol=1e-12, atol=0)     # equal radii: the same cells
+    assert set(c2.tolist()) == set(range(10))                          # records for the first ten only
+    assert streaming.stream_cells_box_2d(pts, (0.0, 0.0), (2.0, 4.0))[3] < 60      # points outside the box are dropped
 
 
 @needs_stream_2d
