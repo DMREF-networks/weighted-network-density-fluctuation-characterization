@@ -20,8 +20,8 @@ pyvoro is optional. With pyvoro installed, results are identical to 4.5.0.
   Python 3.9 to 3.13 are supported; the extra builds on 3.9 and 3.10 only.
 - Without pyvoro, `voronoi_cells_2d`, `midpt_secondary_voronoi` and
   `voronoi_cells_general` run on the streaming extension. Areas agree with
-  pyvoro to 1e-11 relative, neighbour pairs are the same. With pyvoro
-  installed they use pyvoro as before.
+  pyvoro to rounding error (about 1e-14 relative), neighbour pairs are the
+  same. With pyvoro installed they use pyvoro as before.
 - Without pyvoro, a 2D `V` network on points the streamed pass cannot
   triangulate (an exact lattice) raises `ImportError` naming pyvoro or a
   small jitter. Any other route that still needs pyvoro raises
