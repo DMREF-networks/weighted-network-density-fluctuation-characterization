@@ -37,6 +37,7 @@ def test_backends_agree_2d(shell_mode):
     _same(a, b)
 
 
+@pytest.mark.pyvoro_only
 def test_backends_agree_general_cell():
     c = Cell(np.array([[1.0, 0.15], [-0.05, 1.1]]) * 16.0)
     rng = np.random.default_rng(5)

@@ -57,6 +57,7 @@ def test_d2_ring_exact_through_second_order(pts):
     assert 0.0 < (w < 0).mean() < 0.05
 
 
+@pytest.mark.pyvoro_only
 def test_d2_ring_through_the_pipeline(pts):
     _, pairs = voronoi_cells_general(pts, L)                       # the Delaunay edges of the points
     for kw in ({"network_source": "tessellation"}, {"network_source": "edges", "edges": pairs}):
@@ -64,6 +65,7 @@ def test_d2_ring_through_the_pipeline(pts):
         assert info["tiling_resid"] <= TILING_TOL
 
 
+@pytest.mark.pyvoro_only
 def test_d2_ring_rejects_other_networks_3d_and_general_cells(pts):
     for nt in ("V", "G", "C"):
         with pytest.raises(ValueError):

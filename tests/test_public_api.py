@@ -115,6 +115,7 @@ def test_dedup_points_2d():
     assert inverse[100:].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
 
 
+@pytest.mark.pyvoro
 def test_voronoi_cells_2d():
     L = 10.0
     pts = poisson_2d(100, L, seed=1)
@@ -134,6 +135,7 @@ def _one_cell_inflated(compute):
     return broken
 
 
+@pytest.mark.pyvoro
 def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
     """A miscompiled pyvoro returns overlapping cells; that is an error, not a result."""
     import pyvoro

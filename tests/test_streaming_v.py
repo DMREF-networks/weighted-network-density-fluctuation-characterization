@@ -48,6 +48,7 @@ def _edge_keys(net):
     return lr[order], order
 
 
+@pytest.mark.pyvoro
 @pytest.mark.parametrize("case", ["poisson400", "url_a1", "hip"])
 def test_streamed_V_matches_pyvoro(case, monkeypatch):
     L = 20.0
@@ -86,6 +87,7 @@ def _square_lattice(n: int, L: float, jitter: float = 0.0) -> np.ndarray:
     return p
 
 
+@pytest.mark.pyvoro_only
 @pytest.mark.parametrize("jitter", [0.0, 1e-9])
 def test_degenerate_input_keeps_the_pyvoro_pass(jitter, monkeypatch):
     """4-fold (jitter 0) and near-coincident (jitter 1e-9 in a unit box) Voronoi vertices:
