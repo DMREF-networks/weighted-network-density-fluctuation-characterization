@@ -48,7 +48,7 @@ jobs:
         run: |
           python -m pip uninstall -y pyvoro
           python -c "import importlib.util; assert importlib.util.find_spec('pyvoro') is None"
-      # a failed compile does not stop the install: it must not pass as a silent pyvoro run
+      # each job must run on the route it is named for, not silently on the other one
       - name: Check the voro++ route
         run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['BACKEND']}, b"
       - name: Tests
