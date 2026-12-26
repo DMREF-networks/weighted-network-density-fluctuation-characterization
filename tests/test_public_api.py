@@ -412,6 +412,17 @@ def test_voro_backend_stamp(dim):
     assert "voro_backend" in norms.SCHEMA_IDENTITY
 
 
+@pytest.mark.parametrize("dim", [2, 3])
+def test_voro_backend_with_neither_back_end(monkeypatch, dim):
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", False)        # as if the extension were not built
+    monkeypatch.setattr(streaming, "AVAILABLE_CELLS", False)
+    monkeypatch.setitem(sys.modules, "pyvoro", None)             # as if pyvoro were not installed
+    assert streaming.voro_backend(dim) == "none"
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", True)
+    monkeypatch.setattr(streaming, "AVAILABLE_CELLS", True)
+    assert streaming.voro_backend(dim) == "stream"               # the extension wins either way
+
+
 def test_save_result_extra_arrays(tmp_path):
     net, chi, meta = _small_result()
     side = {"lowk_modes": np.arange(6.0).reshape(3, 2), "tags": np.array(["a", "bc"]), "flags": np.array([1, 0], dtype=np.int8)}
