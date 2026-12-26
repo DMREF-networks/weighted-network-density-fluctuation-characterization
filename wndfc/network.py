@@ -147,8 +147,7 @@ def _pyvoro():
         import pyvoro
     except ImportError as e:
         raise ImportError(
-            "this route needs pyvoro: pip install "
-            "'weighted-network-density-fluctuation-characterization[pyvoro]', "
+            "this route needs pyvoro: pip install 'wndfc[pyvoro]', "
             "or build the streaming extension") from e
     return pyvoro
 
@@ -786,9 +785,7 @@ def _build_V(points: np.ndarray, L: float,
             raise ImportError(
                 "V network: the streamed voro++ pass did not give a triangulation of these points "
                 "(cocircular generators, as on a lattice, or a box of a few points).  That case "
-                "needs pyvoro (pip install "
-                "'weighted-network-density-fluctuation-characterization[pyvoro]'), or a small "
-                "jitter of the points.")
+                "needs pyvoro (pip install 'wndfc[pyvoro]'), or a small jitter of the points.")
         primary = _pyvoro_v_primary_2d(points, L)
     e_cell, e_nbr, raw_v1, raw_v2, triangles, gen_areas = primary
     n_tri = int(triangles.shape[0])
