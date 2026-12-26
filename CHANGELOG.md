@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.6.0
 
 The package installs as `wndfc` and has wheels on PyPI. pyvoro is optional.
 With pyvoro installed, results are identical to 4.5.0.
