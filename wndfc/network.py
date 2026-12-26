@@ -140,6 +140,18 @@ def _check_cells_fill(cells, measure: float) -> None:
             "which is the tested environment.")
 
 
+def _pyvoro():
+    """Import pyvoro, or say how to get it."""
+    try:
+        import pyvoro
+    except ImportError as e:
+        raise ImportError(
+            "this route needs pyvoro: pip install "
+            "'weighted-network-density-fluctuation-characterization[pyvoro]', "
+            "or build the streaming extension") from e
+    return pyvoro
+
+
 def voronoi_cells_2d(points: np.ndarray, L: float):
     """The periodic Voronoi cells of ``points`` in the square box of side ``L``, from
     voro++ through pyvoro: a list with one dict per point, in input order, with
@@ -148,7 +160,7 @@ def voronoi_cells_2d(points: np.ndarray, L: float):
     cell area), ``original`` and ``adjacency``.  Points must be distinct (see
     ``dedup_points_2d``).  The slab half-height is 0.5, or half the mean spacing when
     the spacing is below 0.5.  Raises RuntimeError if the cells do not fill the box."""
-    import pyvoro
+    pyvoro = _pyvoro()
 
     n = int(points.shape[0])
     dispersion = (L * L / max(n, 1)) ** 0.5
@@ -1053,7 +1065,7 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
     adjacencies among the original points (the radical Delaunay when ``radii``
     is given, the Delaunay otherwise).
     """
-    import pyvoro
+    pyvoro = _pyvoro()
     from .pbc import as_cell, wrap_fractional
 
     cell = as_cell(cell)
