@@ -27,6 +27,7 @@ from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,       
 from wndfc import moment_weights, network_3d, planar_dual, volumetric_dual_3d           # noqa: E402
 from wndfc.variance import _disk_segment_clip, disk_segment_clip                        # noqa: E402
 
+
 def test_reciprocal_lattice_aliases():
     assert reciprocal_lattice is _reciprocal_lattice
     assert reciprocal_lattice_3d is _reciprocal_lattice_3d
@@ -148,6 +149,12 @@ def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
         m.setattr(pyvoro, "compute_voronoi", _one_cell_inflated(pyvoro.compute_voronoi))
         with pytest.raises(RuntimeError, match="pyvoro cells sum to"):
             network_3d._voropp_compute_3d(poisson_3d(64, 4.0, seed=1), 4.0)
+
+
+def test_missing_pyvoro_says_how_to_get_it(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyvoro", None)        # makes "import pyvoro" raise ImportError
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):
+        voronoi_cells_2d(poisson_2d(20, 5.0, seed=1), 5.0)
 
 
 def test_planar_dual_aliases():
