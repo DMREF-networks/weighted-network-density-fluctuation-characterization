@@ -1,6 +1,7 @@
 # The test suite on every branch push, once per voro++ route:
-#   pyvoro  voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
-#   stream  the compiled streaming extension (vendored voro++ 0.5)
+#   pyvoro            voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
+#   stream            the compiled streaming extension (vendored voro++ 0.5)
+#   stream-no-pyvoro  the extension with pyvoro uninstalled: pyvoro is optional
 #
 # The jobs run inside the Dockerfile's base image, the reference environment.
 # pyvoro compiled directly on the ubuntu-26.04 runner returns wrong cells.
@@ -27,10 +28,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [pyvoro, stream]
+        route: [pyvoro, stream, stream-no-pyvoro]
     env:
       WNDFC_NO_STREAM: ${{ matrix.route == 'pyvoro' && '1' || '' }}
-      ROUTE: ${{ matrix.route }}
+      BACKEND: ${{ matrix.route == 'pyvoro' && 'pyvoro' || 'stream' }}
       PIP_ROOT_USER_ACTION: ignore
     steps:
       - uses: actions/checkout@v7
@@ -41,10 +42,15 @@ jobs:
           python -m pip install -r requirements-lock.txt
           python -m pip install --no-deps -e .
       - name: Build the streaming extension
-        if: matrix.route == 'stream'
+        if: matrix.route != 'pyvoro'
         run: python wndfc/streaming/setup.py build_ext --inplace
+      - name: Remove pyvoro
+        if: matrix.route == 'stream-no-pyvoro'
+        run: |
+          python -m pip uninstall -y pyvoro
+          python -c "import importlib.util; assert importlib.util.find_spec('pyvoro') is None"
       # a failed or missing build must not pass as a silent pyvoro run
       - name: Check the voro++ route
-        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['ROUTE']}, b"
+        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['BACKEND']}, b"
       - name: Tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -rs
