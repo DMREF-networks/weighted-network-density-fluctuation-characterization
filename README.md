@@ -1,4 +1,4 @@
-# weighted-network-density-fluctuation-characterization
+# wndfc: weighted-network-density-fluctuation-characterization
 
 ## About
 
@@ -12,7 +12,17 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 
 ## Setup
 
-**Recommended:** use the Docker route [below](#docker). If you are developing, then [install from source](#local-install).
+- **Use the package:** [`pip install wndfc`](#pip-install).
+- **Reproduce the paper's results:** the [Docker route](#docker), the tested environment.
+- **Develop:** [install from source](#local-install).
+
+### Pip install
+
+Python 3.10–3.13 on Linux, Windows and Apple-silicon Mac; no compiler needed. This installs the `wndfc` package and command. The figure scripts and the tests are in this repository, not in the package. On an Intel Mac, use the Docker route.
+
+```sh
+pip install wndfc
+```
 
 ### Local install
 
@@ -52,7 +62,7 @@ python -m pytest tests -q                       # verifies the build (~3 min)
 
 ### Docker
 
-Easiest route if you just want to run the code or reproduce the paper's results — pinned Python 3.10 and locked dependencies, no local build. Use the local install if you're developing.
+Reproduce the paper's results with this route. Pinned Python 3.10 and locked dependencies, no local build. Use the local install if you're developing.
 ```sh
 docker build -t wndfc .                         # ~5 min; builds pyvoro
 docker run --rm wndfc                           # no command → runs the test suite
@@ -69,7 +79,7 @@ docker run --rm -v "$PWD/out:/out" wndfc wndfc \
 pip install -e ".[streaming]"
 python wndfc/streaming/setup.py build_ext --inplace
 ```
-**CUDA GPU spectra (2D/3D):** The spectral sum is $O(\text{edges} \times \text{wavevectors})$ and dominates runtime at large $N$ or high `kmax`. The CuPy backend moves that sum onto the GPU.
+**CUDA GPU spectra (2D/3D):** The spectral sum is `O(edges x wavevectors)` and dominates runtime at large N or high `kmax`. The CuPy backend moves that sum onto the GPU.
 ```sh
 pip install -e ".[gpu]"
 ```
@@ -191,7 +201,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `hankel_inv_2d(k, f_k, r)` | `ndarray` | 2D inverse Hankel transform at `r`. |
 | `PairDeposits` | Dataclass | **Fields:** `r_edges`, `dep_self`, `dep_dist`, `sq_self`, `sq_dist`, `mom_self`, `mom_dist`, sampling metadata (`cutoff_capped`). |
 
-### Small-$R$ Analytic Predictions ([`small_r.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r.py), [`small_r_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r_3d.py))
+### Small-R Analytic Predictions ([`small_r.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r.py), [`small_r_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r_3d.py))
 
 | Function | Returns | Description |
 |---|---|---|
@@ -317,7 +327,7 @@ If you use this code, please cite:
 
 ```bibtex
 @unpublished{copeland2026weighted,
-  title  = {Quantification of density fluctuations in weighted networks across length scales and generation of hyperuniform network structures},
+  title  = {Quantification of density fluctuations in weighted networks across length scales and the design of strongly hyperuniform network structures},
   author = {Copeland, Leon and Maher, Charles},
   year   = {2026},
   note   = {Submitted to Physical Review E}
