@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools>=61"]
+# Cython and NumPy compile the streaming extensions (setup.py); an extension built
+# against NumPy 2 also runs on NumPy 1
+requires = ["setuptools>=61", "Cython>=3.0", "numpy>=2.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
