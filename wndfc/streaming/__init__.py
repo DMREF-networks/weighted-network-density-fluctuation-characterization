@@ -1,4 +1,5 @@
 from __future__ import annotations
+import importlib.util
 import os
 import numpy as np
 
@@ -89,11 +90,15 @@ def stream_network_periodic_2d(points, L, n_blocks=0, initial_capacity=0):
 
 def voro_backend(dim: int) -> str:
     """The voro++ route of the primary tessellation pass in this process:
-    ``"stream"`` (the compiled streaming extension) or ``"pyvoro"`` (extension not
-    built, or ``WNDFC_NO_STREAM=1``).  2D reads ``AVAILABLE_2D``, 3D ``AVAILABLE_CELLS``.
-    A streamed 3D pass that comes back incomplete falls back to pyvoro for that build
-    with a printed notice; the stamp does not record that."""
-    return "stream" if (AVAILABLE_CELLS if int(dim) == 3 else AVAILABLE_2D) else "pyvoro"
+    ``"stream"`` (the compiled streaming extension),
+    ``"pyvoro"`` (extension not built, or ``WNDFC_NO_STREAM=1``), or
+    ``"none"`` (neither is available).  2D reads ``AVAILABLE_2D``,
+    3D ``AVAILABLE_CELLS``.  A streamed 3D pass that comes back incomplete
+    falls back to pyvoro for that build with a printed notice; the stamp
+    does not record that."""
+    if AVAILABLE_CELLS if int(dim) == 3 else AVAILABLE_2D:
+        return "stream"
+    return "pyvoro" if importlib.util.find_spec("pyvoro") is not None else "none"
 
 
 __all__ = [
