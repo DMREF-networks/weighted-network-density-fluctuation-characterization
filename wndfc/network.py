@@ -1129,12 +1129,25 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
     repeated.  Returns ``(areas, pairs)``: per-point cell areas and the (i < j)
     adjacencies among the original points (the radical Delaunay when ``radii``
     is given, the Delaunay otherwise).
+
+    This pass runs through pyvoro.  Without pyvoro, a square cell with no radii is
+    served by the streaming 2D extension's periodic pass (the same cells); a sheared
+    cell or radii still need pyvoro.
     """
-    pyvoro = _pyvoro()
     from .pbc import as_cell, wrap_fractional
 
     cell = as_cell(cell)
     pts = np.asarray(points, dtype=float)
+    if radii is None and cell.is_square and not _has_pyvoro():
+        streamed = _stream_unique_pairs(pts, cell.L)
+        if streamed is not None:
+            areas, left, right = streamed[:3]
+            box = float(cell.L) ** 2
+            if not abs(float(np.sum(areas)) - box) <= 1e-6 * box:
+                raise RuntimeError(f"streamed cells sum to {float(np.sum(areas)):.6g} in a box of {box:.6g}")
+            pairs = np.unique(np.stack([left, right], axis=1).reshape(-1, 2), axis=0)
+            return np.asarray(areas, dtype=float), pairs.astype(np.int64)
+    pyvoro = _pyvoro()
     n = int(pts.shape[0])
     f = wrap_fractional(pts, cell)
     base = f @ cell.A
