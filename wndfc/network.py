@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import dataclass
 from typing import Tuple
 
@@ -152,14 +153,71 @@ def _pyvoro():
     return pyvoro
 
 
+def _has_pyvoro() -> bool:
+    """Whether pyvoro can be imported (asked without importing it)."""
+    return importlib.util.find_spec("pyvoro") is not None
+
+
 def voronoi_cells_2d(points: np.ndarray, L: float):
     """The periodic Voronoi cells of ``points`` in the square box of side ``L``, from
-    voro++ through pyvoro: a list with one dict per point, in input order, with
-    ``vertices`` (cell corners, unwrapped around the point), ``faces`` (each with
+    voro++: a list with one dict per point, in input order, with ``vertices`` (cell
+    corners in order around the cell, unwrapped around the point), ``faces`` (each with
     ``adjacent_cell`` and the two ``vertices`` indices of that side), ``volume`` (the
     cell area), ``original`` and ``adjacency``.  Points must be distinct (see
-    ``dedup_points_2d``).  The slab half-height is 0.5, or half the mean spacing when
-    the spacing is below 0.5.  Raises RuntimeError if the cells do not fill the box."""
+    ``dedup_points_2d``).  Raises RuntimeError if the cells do not fill the box.
+
+    Through pyvoro when it is installed (slab half-height 0.5, or half the mean spacing
+    when the spacing is below 0.5).  Without pyvoro, from the streaming 2D extension:
+    the same cells to rounding; the corner a cell's list starts at may differ."""
+    if not _has_pyvoro():
+        cells = _stream_cells_2d(points, L)
+        if cells is not None:
+            return cells
+    return _pyvoro_cells_2d(points, L)
+
+
+def _stream_cells_2d(points: np.ndarray, L: float):
+    """``voronoi_cells_2d`` from the streaming 2D extension (``None`` if it is not built).
+    The extension writes one record per side of a cell, in order around the cell, so
+    the records of one cell are its polygon."""
+    try:
+        from .streaming import stream_network_periodic_2d, AVAILABLE_2D
+    except ImportError:
+        return None
+    if not AVAILABLE_2D:
+        return None
+    pts = wrap_to_box(np.asarray(points, dtype=float), L)
+    n = int(pts.shape[0])
+    areas, e_cell, e_nbr, v1, v2, n_done = stream_network_periodic_2d(pts, L)
+    total = float(np.sum(areas))
+    if n_done != n or not abs(total - float(L) * float(L)) <= 1e-6 * float(L) * float(L):
+        raise RuntimeError(f"streamed cells sum to {total:.6g} in a box of {float(L) * float(L):.6g} "
+                           f"({n_done} of {n} cells computed)")
+    order = np.argsort(e_cell, kind="stable")          # group by cell; the order within a cell is kept
+    e_cell, e_nbr, v1, v2 = e_cell[order], e_nbr[order], v1[order], v2[order]
+    start = np.searchsorted(e_cell, np.arange(n + 1))
+    cells = []
+    for i in range(n):
+        a, b = int(start[i]), int(start[i + 1])
+        p = b - a
+        ring = v1[a:b]
+        # each side ends where the next begins; a cell bordering its own periodic image
+        # (a box of a few points) has sides the extension leaves out
+        if p < 3 or not np.array_equal(v2[a:b], np.roll(ring, -1, axis=0)):
+            raise RuntimeError(f"streamed cell {i} is not a closed polygon (a cell that borders its "
+                               "own periodic image); this case needs pyvoro")
+        cells.append({
+            "original": pts[i].tolist(),
+            "volume": float(areas[i]),
+            "vertices": ring.tolist(),
+            "faces": [{"adjacent_cell": int(e_nbr[a + k]), "vertices": [k, (k + 1) % p]} for k in range(p)],
+            "adjacency": [[(k - 1) % p, (k + 1) % p] for k in range(p)],
+        })
+    return cells
+
+
+def _pyvoro_cells_2d(points: np.ndarray, L: float):
+    """``voronoi_cells_2d`` through pyvoro (voro++ 0.4.6 on a slab)."""
     pyvoro = _pyvoro()
 
     n = int(points.shape[0])
@@ -724,6 +782,13 @@ def _build_V(points: np.ndarray, L: float,
     n_gen = int(points.shape[0])
     primary = _stream_v_primary_2d(points, L)
     if primary is None or primary[4].shape[0] != 2 * n_gen or primary[0].shape[0] != 3 * n_gen:
+        if primary is not None and not _has_pyvoro():
+            raise ImportError(
+                "V network: the streamed voro++ pass did not give a triangulation of these points "
+                "(cocircular generators, as on a lattice, or a box of a few points).  That case "
+                "needs pyvoro (pip install "
+                "'weighted-network-density-fluctuation-characterization[pyvoro]'), or a small "
+                "jitter of the points.")
         primary = _pyvoro_v_primary_2d(points, L)
     e_cell, e_nbr, raw_v1, raw_v2, triangles, gen_areas = primary
     n_tri = int(triangles.shape[0])
