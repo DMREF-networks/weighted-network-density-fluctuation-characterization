@@ -16,7 +16,7 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 
 ### Local install
 
-Requires Python 3.9–3.10 (the ceiling comes from `pyvoro==1.3.2`, whose sdist doesn't build on 3.11+; `wndfc` itself is fine on newer Pythons) and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`).
+Requires Python 3.9–3.13 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, Python 3.9–3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
 
 
 ```sh
@@ -62,9 +62,9 @@ docker run --rm -v "$PWD/out:/out" wndfc wndfc \
     --kmax 30 --out /out/run.npz
 ```
 
-### Performance extras
+### Install notes
 
-**Cython streaming extension:** Speed and memory reduction (up to ~95%) by computing Voronoi cells one at a time and storing them in flat arrays. Auto-enabled when built. Needs a C++ compiler. Set `WNDFC_NO_STREAM=1` to disable. Rebuild after upgrading.
+**Streaming extension:** Built by the install. It computes Voronoi cells one at a time and stores them in flat arrays (up to ~95% less memory than pyvoro). After pulling a new version, run `pip install -e .` again to rebuild it. `WNDFC_NO_STREAM=1` switches to pyvoro, if installed. To build against another voro++ source tree (`VOROPP_SRC`, `VOROPP_2D_SRC`):
 ```sh
 pip install -e ".[streaming]"
 python wndfc/streaming/setup.py build_ext --inplace
@@ -142,7 +142,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 
 | Function / Class | Returns / Attributes | Description |
 |---|---|---|
-| `build_network(points, L, ntype, c_area_mode="sec_vor", compute_cell_areas=True)` / `build_network_3d(points, L, ntype, *, compute_cell_volumes=True)` | `Network2D` / `Network3D` | Periodic `D`, `V`, `G`, or `C` network by [voro++](https://github.com/chr1shr/voro) (Rycroft 2009)[^1] via [pyvoro](https://github.com/joe-jordan/pyvoro)[^2] or `wndfc`'s streaming interface. |
+| `build_network(points, L, ntype, c_area_mode="sec_vor", compute_cell_areas=True)` / `build_network_3d(points, L, ntype, *, compute_cell_volumes=True)` | `Network2D` / `Network3D` | Periodic `D`, `V`, `G`, or `C` network by [voro++](https://github.com/chr1shr/voro) (Rycroft 2009)[^1] via `wndfc`'s streaming interface or [pyvoro](https://github.com/joe-jordan/pyvoro)[^2] when it is installed. |
 | `build_from_graph(points, cell, edges, ntype, *, radii=None)` | `Network2D` | `D`, `C`, `V`, or `G` network from a planar graph in any 2D `Cell` (`V` requires triangulation). |
 | `voronoi_cells_general(points, cell, radii=None)` | `(areas, pairs)` | Voronoi/power cell areas `(N,)` and adjacent pairs `(E, 2)` in a general 2D `Cell`. |
 | `Network2D` / `Network3D` | Dataclass | **Fields:** `points`, `generators`, `edges_v1`, `edges_v2` (minimum-imaged), `edges_lengths`, `edges_midpoints`, `edges_left_cell`, `edges_right_cell`, `cell_areas` / `cell_volumes`, `build_diag`.<br>**Properties:** `V`, `n_edges`, `n_cells`, `mean_edge_length`, `mean_edge_length_sq`, `rho_line`, `rho_b`, `coordination`, `edge_moment(theta)`. |
