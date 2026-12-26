@@ -1,5 +1,6 @@
 # Pinned environment for the container / reproducibility standard (Python 3.10).
-# Core (pyproject dependencies) + build tool for pyvoro's sdist + test + figures extras.
+# Core (pyproject dependencies) + the pyvoro extra (the reference route) + Cython (builds
+# pyvoro's sdist and the streaming extension) + test + figures extras.
 numpy==1.26.4
 scipy==1.15.3
 llvmlite==0.42.0
