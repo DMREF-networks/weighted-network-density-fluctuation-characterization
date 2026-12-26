@@ -1,9 +1,9 @@
 """Compiles the two voro++ streaming extensions as part of a normal install
 (``pip install .``).  Everything else about the package is in pyproject.toml.
 
-A failed compile does not stop the install: the package then runs on pyvoro alone
-(``wndfc.streaming.voro_backend`` reports which one is in use).  To build against
-another voro++ source tree, use ``wndfc/streaming/setup.py`` instead.
+A failed compile stops the install: without the extensions the package needs pyvoro,
+which is an extra (``pip install '.[pyvoro]'``) and no longer installed by default.
+To build against another voro++ source tree, use ``wndfc/streaming/setup.py`` instead.
 """
 import sys
 from pathlib import Path
@@ -29,7 +29,7 @@ def extension(name: str, tree: Path, skip: set) -> Extension:
     return Extension(f"wndfc.streaming.{name}",
                      sources=[(STREAMING / f"{name}.pyx").as_posix()] + cc,
                      include_dirs=[tree.as_posix(), STREAMING.as_posix(), numpy.get_include()],
-                     language="c++", extra_compile_args=FLAGS, optional=True)
+                     language="c++", extra_compile_args=FLAGS)
 
 
 setup(ext_modules=cythonize([extension("_streaming", *SOURCES_3D),
