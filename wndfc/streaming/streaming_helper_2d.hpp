@@ -13,6 +13,7 @@
 
 #include "voro++_2d.hh"
 #include <cmath>   // std::fmod
+#include <vector>
 
 namespace wndfc_streaming_2d {
 
@@ -127,6 +128,79 @@ inline int compute_network_periodic_2d(
 
     *out_n_edges = n_edges;
     return n_done;
+}
+
+// The cell loop of compute_cells_box_2d, for either container type.
+template <class Container>
+inline int box_cell_records_2d(
+        Container& con, int N, int n_keep,
+        double* out_areas, int* out_cell, int* out_neighbor,
+        int cap, int* out_n_records) {
+
+    using namespace voro;
+
+    voronoicell_neighbor_2d c;
+    c_loop_all_2d vl(con);
+    std::vector<int> nbrs;
+    int n_done = 0;
+    int n_rec = 0;
+
+    if (vl.start()) {
+        do {
+            if (!con.compute_cell(c, vl)) continue;     // an empty power cell
+            int pid = vl.pid();
+            if (pid < 0 || pid >= N) continue;
+            out_areas[pid] = c.area();
+            ++n_done;
+            if (pid >= n_keep) continue;
+            c.neighbors(nbrs);
+            for (size_t k = 0; k < nbrs.size(); ++k) {
+                if (n_rec >= cap) {
+                    *out_n_records = n_rec;
+                    return -1;
+                }
+                out_cell[n_rec]     = pid;
+                out_neighbor[n_rec] = nbrs[k];
+                ++n_rec;
+            }
+        } while (vl.inc());
+    }
+
+    *out_n_records = n_rec;
+    return n_done;
+}
+
+// Voronoi cells in the NON-periodic box [ax, bx] x [ay, by]; power (radical)
+// cells when radii is not NULL. Writes the area of every cell, and one
+// (cell, neighbor) record per side of the cells with id < n_keep; the
+// neighbor id is negative where the side lies on a wall of the box.
+// Returns the number of cells computed (less than N if a point lies outside
+// the box or a power cell is empty), or -1 on capacity overflow.
+inline int compute_cells_box_2d(
+        const double* pts, const double* radii, int N,
+        double ax, double bx, double ay, double by, int n_keep,
+        double* out_areas, int* out_cell, int* out_neighbor,
+        int cap, int* out_n_records) {
+
+    using namespace voro;
+
+    // about three points per block, on square blocks
+    double per_len = sqrt((double) N / (3.0 * (bx - ax) * (by - ay)));
+    int nx = (int) ((bx - ax) * per_len) + 1;
+    int ny = (int) ((by - ay) * per_len) + 1;
+
+    if (radii != NULL) {
+        container_poly_2d con(ax, bx, ay, by, nx, ny,
+                              /*xperiodic=*/false, /*yperiodic=*/false, /*init_mem=*/8);
+        for (int i = 0; i < N; ++i) con.put(i, pts[2*i], pts[2*i + 1], radii[i]);
+        return box_cell_records_2d(con, N, n_keep, out_areas, out_cell, out_neighbor,
+                                   cap, out_n_records);
+    }
+    container_2d con(ax, bx, ay, by, nx, ny,
+                     /*xperiodic=*/false, /*yperiodic=*/false, /*init_mem=*/8);
+    for (int i = 0; i < N; ++i) con.put(i, pts[2*i], pts[2*i + 1]);
+    return box_cell_records_2d(con, N, n_keep, out_areas, out_cell, out_neighbor,
+                               cap, out_n_records);
 }
 
 }  // namespace wndfc_streaming_2d

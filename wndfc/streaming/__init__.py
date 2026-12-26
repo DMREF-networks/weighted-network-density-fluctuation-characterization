@@ -32,6 +32,15 @@ except ImportError as _exc:
     _import_error_2d = _exc
     AVAILABLE_2D = False
 
+# Non-periodic box pass with optional radii (general cells, radical cells).  Its
+# own flag: an extension compiled before this entry point existed lacks it.
+try:
+    from ._streaming_2d import stream_cells_box_2d as _impl2d_box
+    AVAILABLE_BOX_2D = True and not _NO_STREAM
+except ImportError as _exc:
+    _import_error_2d_box = _exc
+    AVAILABLE_BOX_2D = False
+
 if _NO_STREAM:
     print("[wndfc.streaming] WNDFC_NO_STREAM=1 -> streaming "
           "disabled (pyvoro fallback for all tess).")
@@ -88,6 +97,27 @@ def stream_network_periodic_2d(points, L, n_blocks=0, initial_capacity=0):
     return _impl2d(pts, float(L), int(n_blocks), int(initial_capacity))
 
 
+def stream_cells_box_2d(points, lo, hi, radii=None, n_keep=-1):
+    """Voronoi cells of ``points`` in the NON-periodic box with corners ``lo`` and
+    ``hi``; power (radical) cells when ``radii`` is given.
+
+    Returns ``(areas, rec_cell, rec_neighbor, n_done)``: every cell's area, and one
+    record per side of the first ``n_keep`` cells (all by default) with the cell id and
+    the id across that side (negative on a wall of the box).  See ``_streaming_2d.pyx``.
+    """
+    if not AVAILABLE_BOX_2D:
+        raise RuntimeError(
+            "wndfc.streaming._streaming_2d has no box pass (not built, or built "
+            "from an older source). Run "
+            "`python wndfc/streaming/setup.py build_ext --inplace`. "
+            "Original ImportError: " + repr(_import_error_2d_box))
+    pts = np.ascontiguousarray(points, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] != 2:
+        raise ValueError("points must be (N, 2)")
+    return _impl2d_box(pts, float(lo[0]), float(hi[0]), float(lo[1]), float(hi[1]),
+                       radii, int(n_keep))
+
+
 def voro_backend(dim: int) -> str:
     """The voro++ route of the primary tessellation pass in this process:
     ``"stream"`` (the compiled streaming extension),
@@ -106,4 +136,5 @@ __all__ = [
     "stream_volumes_periodic", "AVAILABLE",
     "stream_cells_periodic_3d", "AVAILABLE_CELLS",
     "stream_network_periodic_2d", "AVAILABLE_2D",
+    "stream_cells_box_2d", "AVAILABLE_BOX_2D",
 ]
