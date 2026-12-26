@@ -1,9 +1,17 @@
-# A version tag (v4.5.0) publishes the GitHub release.
-# Nothing is published unless the tag, __version__ and pyproject.toml agree,
-# CHANGELOG.md has a section for the version, and the suite passes in the
-# reference container (Dockerfile).
+# A version tag publishes the release: wheels and the source distribution go to the
+# package index and onto a GitHub release.
 #
-# A manual run is a dry run: the same checks, build and tests, nothing published.
+#   v4.6.0     PyPI (from the DMREF-networks repository only) and a GitHub release
+#   v4.6.0rc1  a pre-release: TestPyPI and a GitHub pre-release
+#
+# Nothing is published unless the tag, __version__ and pyproject.toml agree,
+# CHANGELOG.md has a section for the version (a pre-release may use "Unreleased"),
+# the suite passes in the reference container (Dockerfile), and every wheel passes
+# the suite (wheels.yml).
+#
+# A manual run is a dry run: the same checks, builds and tests, nothing published.
+# Publishing uses trusted publishing (no token is stored): the index must list this
+# repository, the workflow release.yml and the environment (pypi or testpypi).
 # The container image is not published; build it from the Dockerfile.
 name: release
 
@@ -16,34 +24,109 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  gate:
+    name: version gate
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: write        # create the release
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
-
       - name: Version gate
-        id: gate
+        id: check
         env:
           TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: |
           version=$(python3 .github/scripts/release_check.py "$TAG" release_notes.md)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Release $version" >> "$GITHUB_STEP_SUMMARY"
           cat release_notes.md >> "$GITHUB_STEP_SUMMARY"
 
+  container:
+    name: reference container
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
       - name: Build the container
         run: docker build -t wndfc .
-
       - name: Tests in the container
         run: docker run --rm wndfc
 
+  wheels:
+    needs: gate
+    uses: ./.github/workflows/wheels.yml
+    with:
+      build: "*"
+
+  publish-testpypi:
+    name: publish to TestPyPI
+    needs: [gate, container, wheels]
+    if: github.event_name == 'push' && needs.gate.outputs.prerelease == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/wndfc
+    permissions:
+      id-token: write        # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+          attestations: false        # an attestation would name the repository in a public log
+
+  publish-pypi:
+    name: publish to PyPI
+    needs: [gate, container, wheels]
+    if: >-
+      github.event_name == 'push' && needs.gate.outputs.prerelease == 'false' &&
+      github.repository == 'DMREF-networks/weighted-network-density-fluctuation-characterization'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/wndfc
+    permissions:
+      id-token: write        # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  github-release:
+    name: GitHub release
+    needs: [gate, container, wheels]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write        # create the release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
       - name: Create the GitHub release
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.gate.outputs.version }}
+          PRERELEASE: ${{ needs.gate.outputs.prerelease }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag \
-            --title "${{ steps.gate.outputs.version }}" --notes-file release_notes.md
+          python3 .github/scripts/release_check.py "$GITHUB_REF_NAME" release_notes.md
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag "${flags[@]}" \
+            --title "$VERSION" --notes-file release_notes.md

@@ -270,8 +270,8 @@ def compute_cells_3d(points: np.ndarray, L: float, *,
 
 
 def _voropp_compute_3d(points: np.ndarray, L: float):
-    import pyvoro
-    from .network import _check_cells_fill
+    from .network import _check_cells_fill, _pyvoro
+    pyvoro = _pyvoro()
 
     n = int(points.shape[0])
     dispersion = (L * L * L / max(n, 1)) ** (1.0 / 3.0)

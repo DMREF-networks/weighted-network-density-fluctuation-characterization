@@ -27,6 +27,7 @@ from wndfc.spectral_3d import (compute_chi_ell_3d, reciprocal_lattice_3d,       
 from wndfc import moment_weights, network_3d, planar_dual, volumetric_dual_3d           # noqa: E402
 from wndfc.variance import _disk_segment_clip, disk_segment_clip                        # noqa: E402
 
+
 def test_reciprocal_lattice_aliases():
     assert reciprocal_lattice is _reciprocal_lattice
     assert reciprocal_lattice_3d is _reciprocal_lattice_3d
@@ -133,6 +134,7 @@ def _one_cell_inflated(compute):
     return broken
 
 
+@pytest.mark.pyvoro
 def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
     """A miscompiled pyvoro returns overlapping cells; that is an error, not a result."""
     import pyvoro
@@ -148,6 +150,102 @@ def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
         m.setattr(pyvoro, "compute_voronoi", _one_cell_inflated(pyvoro.compute_voronoi))
         with pytest.raises(RuntimeError, match="pyvoro cells sum to"):
             network_3d._voropp_compute_3d(poisson_3d(64, 4.0, seed=1), 4.0)
+
+
+def test_missing_pyvoro_says_how_to_get_it(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyvoro", None)        # makes "import pyvoro" raise ImportError
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", False)   # and no streamed route to fall back on
+    monkeypatch.setattr(streaming, "AVAILABLE_BOX_2D", False)
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):
+        voronoi_cells_2d(poisson_2d(20, 5.0, seed=1), 5.0)
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):
+        voronoi_cells_general(poisson_2d(20, 5.0, seed=1), 5.0)
+
+
+needs_stream_2d = pytest.mark.skipif(not streaming.AVAILABLE_2D, reason="2D streaming extension not built")
+needs_box_2d = pytest.mark.skipif(not streaming.AVAILABLE_BOX_2D, reason="2D streaming extension has no box pass")
+
+
+@pytest.mark.pyvoro
+@needs_stream_2d
+@pytest.mark.parametrize("gen", ["poisson", "url"])
+def test_streamed_cells_2d_match_pyvoro(gen, monkeypatch):
+    """Without pyvoro, voronoi_cells_2d builds the same dicts from the streamed edge records."""
+    L = 10.0
+    pts = poisson_2d(200, L, seed=4) if gen == "poisson" else wndfc.url_2d(14, L, a=1.0, seed=4)
+    ref, got = wndfc.network._pyvoro_cells_2d(pts, L), wndfc.network._stream_cells_2d(pts, L)
+    assert len(got) == len(ref) == pts.shape[0]
+    for r, g in zip(ref, got):
+        assert set(g) == set(r) and np.allclose(g["original"], r["original"], rtol=0, atol=1e-12)
+        assert abs(g["volume"] - r["volume"]) <= 1e-12 * r["volume"]
+        vr, vg = np.asarray(r["vertices"]), np.asarray(g["vertices"])
+        p = vr.shape[0]
+        assert vg.shape == vr.shape
+        x, y = vg[:, 0], vg[:, 1]                           # counter-clockwise, and the polygon of that area
+        assert abs(0.5 * (x * np.roll(y, -1) - np.roll(x, -1) * y).sum() - g["volume"]) <= 1e-9 * g["volume"]
+        k = int(np.argmin(np.linalg.norm(vr - vg[0], axis=1)))     # the same ring, started k corners later
+        assert np.allclose(np.roll(vr, -k, axis=0), vg, rtol=0, atol=1e-9)
+        to_ref = lambda j: (j + k) % p
+        assert ({frozenset(map(to_ref, f["vertices"])): f["adjacent_cell"] for f in g["faces"]}
+                == {frozenset(f["vertices"]): f["adjacent_cell"] for f in r["faces"]})
+        assert all(set(map(to_ref, g["adjacency"][j])) == set(r["adjacency"][to_ref(j)]) for j in range(p))
+    areas_ref, cents_ref = wndfc.network.midpt_secondary_voronoi(pts, L)       # pyvoro cells
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    areas, cents = wndfc.network.midpt_secondary_voronoi(pts, L)               # streamed cells
+    assert np.allclose(areas, areas_ref, rtol=1e-12, atol=0) and np.allclose(cents, cents_ref, rtol=0, atol=1e-9)
+
+
+@needs_stream_2d
+def test_voronoi_cells_2d_without_pyvoro(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    L = 10.0
+    pts = poisson_2d(100, L, seed=1)
+    cells = voronoi_cells_2d(pts, L)
+    areas = np.array([c["volume"] for c in cells])
+    assert len(cells) == 100 and np.isclose(areas.sum(), L * L)
+    assert np.allclose(areas, build_network(pts, L, "D").cell_areas, rtol=1e-12, atol=0)
+    assert all(len(c["vertices"]) == len(c["faces"]) == len(c["adjacency"]) >= 3 for c in cells)
+
+
+@pytest.mark.pyvoro
+@needs_box_2d
+@pytest.mark.parametrize("case", ["square", "sheared", "square radii", "sheared radii"])
+def test_general_cells_without_pyvoro_match_pyvoro(case, monkeypatch):
+    """Without pyvoro, voronoi_cells_general runs on the streamed box pass: the same cells."""
+    cell = Cell(np.array([[10.0, 0.0], [3.0, 8.0]])) if "sheared" in case else Cell.square(10.0)
+    pts = (poisson_2d(150, 10.0, seed=2) / 10.0) @ cell.A
+    radii = np.random.default_rng(3).uniform(0.05, 0.3, 150) if "radii" in case else None
+    areas_ref, pairs_ref = voronoi_cells_general(pts, cell, radii)
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    areas, pairs = voronoi_cells_general(pts, cell, radii)
+    assert np.isclose(areas.sum(), cell.V)
+    assert np.allclose(areas, areas_ref, rtol=1e-11, atol=0) and np.array_equal(pairs, pairs_ref)
+
+
+@needs_box_2d
+def test_stream_cells_box_2d():
+    pts = poisson_2d(60, 4.0, seed=5)
+    areas, rec_cell, rec_nbr, n_done = streaming.stream_cells_box_2d(pts, (0.0, 0.0), (4.0, 4.0))
+    assert n_done == 60 and np.isclose(areas.sum(), 16.0)
+    assert set(rec_cell.tolist()) == set(range(60)) and rec_nbr.max() < 60
+    assert (rec_nbr < 0).any()                                         # cells on a wall say so
+    inner = rec_nbr >= 0                                               # and neighbours are mutual
+    assert set(zip(rec_cell[inner].tolist(), rec_nbr[inner].tolist())) == set(zip(rec_nbr[inner].tolist(), rec_cell[inner].tolist()))
+    a2, c2, _, n2 = streaming.stream_cells_box_2d(pts, (0.0, 0.0), (4.0, 4.0), radii=np.full(60, 0.2), n_keep=10)
+    assert n2 == 60 and np.allclose(a2, areas, rtol=1e-12, atol=0)     # equal radii: the same cells
+    assert set(c2.tolist()) == set(range(10))                          # records for the first ten only
+    assert streaming.stream_cells_box_2d(pts, (0.0, 0.0), (2.0, 4.0))[3] < 60      # points outside the box are dropped
+
+
+@needs_stream_2d
+def test_degenerate_v_without_pyvoro_says_what_it_needs(monkeypatch):
+    """A lattice is not a triangulation on the streamed pass; without pyvoro that is an error."""
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    g = (np.arange(6) + 0.5) * (6.0 / 6)
+    lattice = np.array([(x, y) for x in g for y in g], dtype=float)
+    with pytest.raises(ImportError, match="jitter"):
+        build_network(lattice, 6.0, "V")
+    assert build_network(poisson_2d(40, 6.0, seed=1), 6.0, "V").n_edges == 120      # a generic input is fine
 
 
 def test_planar_dual_aliases():
@@ -378,7 +476,12 @@ def test_build_network_for_and_check_tiling(ntype, weight, dim):
 
 
 def test_version_matches_pyproject():
-    text = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
+    path = os.path.join(ROOT, "pyproject.toml")
+    if not os.path.exists(path):                            # an installed copy (a wheel): its metadata instead
+        from importlib.metadata import version
+        assert wndfc.__version__ == version("wndfc")
+        return
+    text = open(path, encoding="utf-8").read()
     assert wndfc.__version__ == re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1)
 
 
@@ -403,6 +506,17 @@ def test_voro_backend_stamp(dim):
     _, _, meta = _small_result(dim)
     assert meta["voro_backend"] == streaming.voro_backend(dim)
     assert "voro_backend" in norms.SCHEMA_IDENTITY
+
+
+@pytest.mark.parametrize("dim", [2, 3])
+def test_voro_backend_with_neither_back_end(monkeypatch, dim):
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", False)        # as if the extension were not built
+    monkeypatch.setattr(streaming, "AVAILABLE_CELLS", False)
+    monkeypatch.setitem(sys.modules, "pyvoro", None)             # as if pyvoro were not installed
+    assert streaming.voro_backend(dim) == "none"
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", True)
+    monkeypatch.setattr(streaming, "AVAILABLE_CELLS", True)
+    assert streaming.voro_backend(dim) == "stream"               # the extension wins either way
 
 
 def test_save_result_extra_arrays(tmp_path):

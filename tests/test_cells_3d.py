@@ -26,6 +26,7 @@ CASES = {
     "url_a1": lambda: (url_3d(6, 6.0, a=1.0, seed=5), 6.0),
 }
 needs_stream = pytest.mark.skipif(not streaming.AVAILABLE_CELLS, reason="streamed 3D cell pass not built")
+pytestmark = pytest.mark.pyvoro                    # every test here compares against the pyvoro cells
 
 
 @pytest.mark.parametrize("case", CASES)

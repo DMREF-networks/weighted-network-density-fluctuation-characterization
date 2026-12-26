@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import dataclass
 from typing import Tuple
 
@@ -140,15 +141,83 @@ def _check_cells_fill(cells, measure: float) -> None:
             "which is the tested environment.")
 
 
+def _pyvoro():
+    """Import pyvoro, or say how to get it."""
+    try:
+        import pyvoro
+    except ImportError as e:
+        raise ImportError(
+            "this route needs pyvoro: pip install 'wndfc[pyvoro]', "
+            "or build the streaming extension") from e
+    return pyvoro
+
+
+def _has_pyvoro() -> bool:
+    """Whether pyvoro can be imported (asked without importing it)."""
+    return importlib.util.find_spec("pyvoro") is not None
+
+
 def voronoi_cells_2d(points: np.ndarray, L: float):
     """The periodic Voronoi cells of ``points`` in the square box of side ``L``, from
-    voro++ through pyvoro: a list with one dict per point, in input order, with
-    ``vertices`` (cell corners, unwrapped around the point), ``faces`` (each with
+    voro++: a list with one dict per point, in input order, with ``vertices`` (cell
+    corners in order around the cell, unwrapped around the point), ``faces`` (each with
     ``adjacent_cell`` and the two ``vertices`` indices of that side), ``volume`` (the
     cell area), ``original`` and ``adjacency``.  Points must be distinct (see
-    ``dedup_points_2d``).  The slab half-height is 0.5, or half the mean spacing when
-    the spacing is below 0.5.  Raises RuntimeError if the cells do not fill the box."""
-    import pyvoro
+    ``dedup_points_2d``).  Raises RuntimeError if the cells do not fill the box.
+
+    Through pyvoro when it is installed (slab half-height 0.5, or half the mean spacing
+    when the spacing is below 0.5).  Without pyvoro, from the streaming 2D extension:
+    the same cells to rounding; the corner a cell's list starts at may differ."""
+    if not _has_pyvoro():
+        cells = _stream_cells_2d(points, L)
+        if cells is not None:
+            return cells
+    return _pyvoro_cells_2d(points, L)
+
+
+def _stream_cells_2d(points: np.ndarray, L: float):
+    """``voronoi_cells_2d`` from the streaming 2D extension (``None`` if it is not built).
+    The extension writes one record per side of a cell, in order around the cell, so
+    the records of one cell are its polygon."""
+    try:
+        from .streaming import stream_network_periodic_2d, AVAILABLE_2D
+    except ImportError:
+        return None
+    if not AVAILABLE_2D:
+        return None
+    pts = wrap_to_box(np.asarray(points, dtype=float), L)
+    n = int(pts.shape[0])
+    areas, e_cell, e_nbr, v1, v2, n_done = stream_network_periodic_2d(pts, L)
+    total = float(np.sum(areas))
+    if n_done != n or not abs(total - float(L) * float(L)) <= 1e-6 * float(L) * float(L):
+        raise RuntimeError(f"streamed cells sum to {total:.6g} in a box of {float(L) * float(L):.6g} "
+                           f"({n_done} of {n} cells computed)")
+    order = np.argsort(e_cell, kind="stable")          # group by cell; the order within a cell is kept
+    e_cell, e_nbr, v1, v2 = e_cell[order], e_nbr[order], v1[order], v2[order]
+    start = np.searchsorted(e_cell, np.arange(n + 1))
+    cells = []
+    for i in range(n):
+        a, b = int(start[i]), int(start[i + 1])
+        p = b - a
+        ring = v1[a:b]
+        # each side ends where the next begins; a cell bordering its own periodic image
+        # (a box of a few points) has sides the extension leaves out
+        if p < 3 or not np.array_equal(v2[a:b], np.roll(ring, -1, axis=0)):
+            raise RuntimeError(f"streamed cell {i} is not a closed polygon (a cell that borders its "
+                               "own periodic image); this case needs pyvoro")
+        cells.append({
+            "original": pts[i].tolist(),
+            "volume": float(areas[i]),
+            "vertices": ring.tolist(),
+            "faces": [{"adjacent_cell": int(e_nbr[a + k]), "vertices": [k, (k + 1) % p]} for k in range(p)],
+            "adjacency": [[(k - 1) % p, (k + 1) % p] for k in range(p)],
+        })
+    return cells
+
+
+def _pyvoro_cells_2d(points: np.ndarray, L: float):
+    """``voronoi_cells_2d`` through pyvoro (voro++ 0.4.6 on a slab)."""
+    pyvoro = _pyvoro()
 
     n = int(points.shape[0])
     dispersion = (L * L / max(n, 1)) ** 0.5
@@ -712,6 +781,11 @@ def _build_V(points: np.ndarray, L: float,
     n_gen = int(points.shape[0])
     primary = _stream_v_primary_2d(points, L)
     if primary is None or primary[4].shape[0] != 2 * n_gen or primary[0].shape[0] != 3 * n_gen:
+        if primary is not None and not _has_pyvoro():
+            raise ImportError(
+                "V network: the streamed voro++ pass did not give a triangulation of these points "
+                "(cocircular generators, as on a lattice, or a box of a few points).  That case "
+                "needs pyvoro (pip install 'wndfc[pyvoro]'), or a small jitter of the points.")
         primary = _pyvoro_v_primary_2d(points, L)
     e_cell, e_nbr, raw_v1, raw_v2, triangles, gen_areas = primary
     n_tri = int(triangles.shape[0])
@@ -1052,12 +1126,17 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
     repeated.  Returns ``(areas, pairs)``: per-point cell areas and the (i < j)
     adjacencies among the original points (the radical Delaunay when ``radii``
     is given, the Delaunay otherwise).
+
+    The pass runs through pyvoro when it is installed, and otherwise on the streaming
+    2D extension (the same construction on voro++ 2D; the same cells to rounding).
     """
-    import pyvoro
+    from . import streaming
     from .pbc import as_cell, wrap_fractional
 
     cell = as_cell(cell)
     pts = np.asarray(points, dtype=float)
+    streamed = streaming.AVAILABLE_BOX_2D and not _has_pyvoro()
+    pyvoro = None if streamed else _pyvoro()
     n = int(pts.shape[0])
     f = wrap_fractional(pts, cell)
     base = f @ cell.A
@@ -1080,6 +1159,12 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
         pad = 0.5 * margin
         lo = cloud.min(axis=0) - pad
         hi = cloud.max(axis=0) + pad
+        if streamed:
+            got = _stream_cloud_cells(cloud, lo, hi, rad_cloud, owner, n)
+            if got is not None:
+                return got
+            margin *= 2.0
+            continue
         disp = float(np.sqrt((hi - lo).prod() / cloud.shape[0]))
         kw = {"z_height": 0.5 * disp} if disp < 0.5 else {}
         if rad_cloud is not None:
@@ -1110,6 +1195,28 @@ def voronoi_cells_general(points: np.ndarray, cell, radii: np.ndarray = None,
         margin *= 2.0
     raise RuntimeError("voronoi_cells_general: a kept cell still touches the bounding box after "
                        f"{max_tries} margin doublings (margin = {margin:g})")
+
+
+def _stream_cloud_cells(cloud: np.ndarray, lo: np.ndarray, hi: np.ndarray, rad_cloud, owner: np.ndarray,
+                        n: int):
+    """One non-periodic pass of ``voronoi_cells_general`` on the streaming 2D extension:
+    ``(areas, pairs)`` of the first ``n`` points of ``cloud``, or ``None`` if one of
+    their cells touches the box (the margin was too small)."""
+    from .streaming import stream_cells_box_2d
+
+    areas, rec_cell, rec_nbr, n_done = stream_cells_box_2d(cloud, lo, hi, rad_cloud, n_keep=n)
+    if n_done != cloud.shape[0]:
+        raise RuntimeError(f"voronoi_cells_general: {cloud.shape[0] - n_done} of {cloud.shape[0]} cells "
+                           "are empty (a disk whose power cell is covered by its neighbours)")
+    box, total = float((hi - lo).prod()), float(areas.sum())
+    if not abs(total - box) <= 1e-6 * box:
+        raise RuntimeError(f"streamed cells sum to {total:.6g} in a box of {box:.6g}")
+    if (rec_nbr < 0).any():
+        return None
+    i, j = rec_cell.astype(np.int64), owner[rec_nbr]
+    keep = i != j
+    pairs = np.unique(np.sort(np.stack([i[keep], j[keep]], axis=1), axis=1), axis=0)
+    return areas[:n].copy(), pairs.reshape(-1, 2)
 
 
 def _validate_edges(n_points: int, edges: np.ndarray) -> np.ndarray:

@@ -1,6 +1,13 @@
 # The test suite on every branch push, once per voro++ route:
-#   pyvoro  voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
-#   stream  the compiled streaming extension (vendored voro++ 0.5)
+#   pyvoro            voro++ 0.4.6 through pyvoro (WNDFC_NO_STREAM=1)
+#   stream            the compiled streaming extension (vendored voro++ 0.5)
+#   stream-no-pyvoro  the extension with pyvoro uninstalled: pyvoro is optional
+# The install step compiles the extension (setup.py), as it does for a user.  The
+# Dockerfile builds it with wndfc/streaming/setup.py instead; the release workflow tests that.
+#
+# A fourth job, fresh-install, is what a new user gets: the newest supported Python,
+# no lock file, no pyvoro, a plain (not editable) install, and the suite run against
+# the installed copy.
 #
 # The jobs run inside the Dockerfile's base image, the reference environment.
 # pyvoro compiled directly on the ubuntu-26.04 runner returns wrong cells.
@@ -27,10 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        route: [pyvoro, stream]
+        route: [pyvoro, stream, stream-no-pyvoro]
     env:
       WNDFC_NO_STREAM: ${{ matrix.route == 'pyvoro' && '1' || '' }}
-      ROUTE: ${{ matrix.route }}
+      BACKEND: ${{ matrix.route == 'pyvoro' && 'pyvoro' || 'stream' }}
       PIP_ROOT_USER_ACTION: ignore
     steps:
       - uses: actions/checkout@v7
@@ -40,11 +47,40 @@ jobs:
         run: |
           python -m pip install -r requirements-lock.txt
           python -m pip install --no-deps -e .
-      - name: Build the streaming extension
-        if: matrix.route == 'stream'
-        run: python wndfc/streaming/setup.py build_ext --inplace
-      # a failed or missing build must not pass as a silent pyvoro run
+      - name: Remove pyvoro
+        if: matrix.route == 'stream-no-pyvoro'
+        run: |
+          python -m pip uninstall -y pyvoro
+          python -c "import importlib.util; assert importlib.util.find_spec('pyvoro') is None"
+      # each job must run on the route it is named for, not silently on the other one
       - name: Check the voro++ route
-        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['ROUTE']}, b"
+        run: python -c "import os, wndfc.streaming as s; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {os.environ['BACKEND']}, b"
       - name: Tests
-        run: python -m pytest tests -q
+        run: python -m pytest tests -q -rs
+
+  fresh-install:
+    name: fresh install (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    container: python:${{ matrix.python }}-slim
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13"]
+    env:
+      PIP_ROOT_USER_ACTION: ignore
+      WNDFC_TEST_ROOT: installed     # the tests import the installed package, not the checkout
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compiler
+        run: apt-get update && apt-get install -y --no-install-recommends build-essential
+      - name: Install
+        run: python -m pip install ".[test]"
+      - name: Check the install
+        working-directory: /tmp
+        run: |
+          python -c "import importlib.util; assert importlib.util.find_spec('pyvoro') is None"
+          python -c "import wndfc, wndfc.streaming as s; print(wndfc.__file__); assert 'site-packages' in wndfc.__file__; b = {s.voro_backend(2), s.voro_backend(3)}; assert b == {'stream'}, b"
+      - name: Tests
+        working-directory: /tmp
+        run: python -m pytest "$GITHUB_WORKSPACE/tests" -q -rs

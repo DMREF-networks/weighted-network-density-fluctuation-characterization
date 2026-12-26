@@ -28,6 +28,7 @@ def square_lattice(n: int, L: float, jitter: float = 0.0, seed: int = 3) -> np.n
     return p
 
 
+@pytest.mark.pyvoro_only
 @pytest.mark.parametrize("L", [1.0, 20.0])
 def test_v_scheme_square_lattice_tiles_without_jitter(L):
     pts = square_lattice(20, L)
@@ -38,6 +39,7 @@ def test_v_scheme_square_lattice_tiles_without_jitter(L):
     assert abs(w.sum() / L ** 2 - 1.0) < 1e-9
 
 
+@pytest.mark.pyvoro_only
 def test_v_scheme_near_degenerate_lattice_tiles():
     L = 1.0
     pts = square_lattice(20, L, jitter=1e-9)

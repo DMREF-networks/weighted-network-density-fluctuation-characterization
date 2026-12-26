@@ -63,6 +63,7 @@ def _cocircular_quad(delta: float, L: float = 20.0):
     return np.vstack([base, circ])
 
 
+@pytest.mark.pyvoro
 @pytest.mark.skipif(not _streaming_available(), reason="2D streaming extension not built")
 @pytest.mark.parametrize("case", ["poisson400", "poisson4000", "cocircular_1e-9",
                                   "cocircular_1e-7", "cocircular_1e-6", "cocircular_0"])

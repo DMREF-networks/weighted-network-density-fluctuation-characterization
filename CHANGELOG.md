@@ -1,5 +1,42 @@
 # Changelog
 
+## 4.6.0
+
+The package installs as `wndfc` and has wheels on PyPI. pyvoro is optional.
+With pyvoro installed, results are identical to 4.5.0.
+
+### Added
+
+- Wheels on PyPI for Linux, Windows and Apple-silicon macOS, Python 3.10 to
+  3.13: `pip install wndfc` needs no compiler.
+- `streaming.stream_cells_box_2d`: Voronoi cells in a non-periodic 2D box,
+  power cells when radii are given (`streaming.AVAILABLE_BOX_2D`).
+- `streaming.voro_backend` returns `"none"` when neither the extension nor
+  pyvoro is available.
+
+### Changed
+
+- The distribution is named `wndfc` (it was
+  `weighted-network-density-fluctuation-characterization`). The import name
+  and both command names are unchanged. Uninstall the old name before
+  installing the new one (`pip uninstall
+  weighted-network-density-fluctuation-characterization`): both own the
+  `wndfc` folder.
+- Python 3.10 to 3.13 are supported. Python 3.9 is no longer supported.
+- An install from source compiles the streaming extension (`setup.py`); a
+  failed compile stops the install. `wndfc/streaming/setup.py` remains for
+  building against another voro++ source tree.
+- pyvoro is an extra (`pip install "wndfc[pyvoro]"`), no longer a
+  requirement. The extra builds on Python 3.10 only.
+- Without pyvoro, `voronoi_cells_2d`, `midpt_secondary_voronoi` and
+  `voronoi_cells_general` run on the streaming extension. Areas agree with
+  pyvoro to rounding error (about 1e-14 relative), neighbour pairs are the
+  same. With pyvoro installed they use pyvoro as before.
+- Without pyvoro, a 2D `V` network on points the streamed pass cannot
+  triangulate (an exact lattice) raises `ImportError` naming pyvoro or a
+  small jitter. Any other route that still needs pyvoro raises
+  `ImportError` with the install line.
+
 ## 4.5.0
 
 Shared simplex geometry. Sites of 2D V networks move by about 1e-12;
