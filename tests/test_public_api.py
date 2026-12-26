@@ -203,6 +203,23 @@ def test_voronoi_cells_2d_without_pyvoro(monkeypatch):
     assert all(len(c["vertices"]) == len(c["faces"]) == len(c["adjacency"]) >= 3 for c in cells)
 
 
+@pytest.mark.pyvoro
+@needs_stream_2d
+def test_square_general_cell_without_pyvoro(monkeypatch):
+    """voronoi_cells_general on a square cell: the streamed periodic pass gives pyvoro's cells."""
+    L = 10.0
+    pts = poisson_2d(150, L, seed=2)
+    areas_ref, pairs_ref = voronoi_cells_general(pts, Cell.square(L))
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    for cell in (Cell.square(L), L):
+        areas, pairs = voronoi_cells_general(pts, cell)
+        assert np.allclose(areas, areas_ref, rtol=1e-12, atol=0) and np.array_equal(pairs, pairs_ref)
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):                # a sheared cell still needs pyvoro
+        voronoi_cells_general(pts, Cell([[10.0, 0.0], [3.0, 8.0]]))
+    with pytest.raises(ImportError, match=r"\[pyvoro\]"):                # and so do radii
+        voronoi_cells_general(pts, Cell.square(L), np.full(150, 0.1))
+
+
 @needs_stream_2d
 def test_degenerate_v_without_pyvoro_says_what_it_needs(monkeypatch):
     """A lattice is not a triangulation on the streamed pass; without pyvoro that is an error."""

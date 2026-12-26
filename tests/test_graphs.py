@@ -27,11 +27,7 @@ def square_grid(n: int, L: float):
     return pts, edges
 
 
-_no_stream = pytest.mark.pyvoro_only              # these two weights reach voronoi_cells_general
-
-
-@pytest.mark.parametrize("weight", ["length_power", pytest.param("rho_line_inv", marks=_no_stream),
-                                    pytest.param("midpt_sec_area", marks=_no_stream), "dual_diamond_planar"])
+@pytest.mark.parametrize("weight", ["length_power", "rho_line_inv", "midpt_sec_area", "dual_diamond_planar"])
 def test_square_grid_D_all_weights(weight):
     L = 12.0
     pts, edges = square_grid(12, L)
@@ -43,7 +39,6 @@ def test_square_grid_D_all_weights(weight):
         assert info["tiling_resid"] <= TILING_TOL
 
 
-@pytest.mark.pyvoro_only
 def test_square_grid_C_is_the_dual_grid():
     L = 12.0
     pts, edges = square_grid(12, L)
