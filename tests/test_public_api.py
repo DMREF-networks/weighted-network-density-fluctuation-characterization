@@ -115,7 +115,6 @@ def test_dedup_points_2d():
     assert inverse[100:].tolist() == [0, 1, 2, 3, 4, 0, 1, 2]
 
 
-@pytest.mark.pyvoro
 def test_voronoi_cells_2d():
     L = 10.0
     pts = poisson_2d(100, L, seed=1)
@@ -155,8 +154,64 @@ def test_pyvoro_cells_that_do_not_fill_the_box_raise(monkeypatch):
 
 def test_missing_pyvoro_says_how_to_get_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "pyvoro", None)        # makes "import pyvoro" raise ImportError
+    monkeypatch.setattr(streaming, "AVAILABLE_2D", False)   # and no streamed route to fall back on
     with pytest.raises(ImportError, match=r"\[pyvoro\]"):
         voronoi_cells_2d(poisson_2d(20, 5.0, seed=1), 5.0)
+
+
+needs_stream_2d = pytest.mark.skipif(not streaming.AVAILABLE_2D, reason="2D streaming extension not built")
+
+
+@pytest.mark.pyvoro
+@needs_stream_2d
+@pytest.mark.parametrize("gen", ["poisson", "url"])
+def test_streamed_cells_2d_match_pyvoro(gen, monkeypatch):
+    """Without pyvoro, voronoi_cells_2d builds the same dicts from the streamed edge records."""
+    L = 10.0
+    pts = poisson_2d(200, L, seed=4) if gen == "poisson" else wndfc.url_2d(14, L, a=1.0, seed=4)
+    ref, got = wndfc.network._pyvoro_cells_2d(pts, L), wndfc.network._stream_cells_2d(pts, L)
+    assert len(got) == len(ref) == pts.shape[0]
+    for r, g in zip(ref, got):
+        assert set(g) == set(r) and np.allclose(g["original"], r["original"], rtol=0, atol=1e-12)
+        assert abs(g["volume"] - r["volume"]) <= 1e-12 * r["volume"]
+        vr, vg = np.asarray(r["vertices"]), np.asarray(g["vertices"])
+        p = vr.shape[0]
+        assert vg.shape == vr.shape
+        x, y = vg[:, 0], vg[:, 1]                           # counter-clockwise, and the polygon of that area
+        assert abs(0.5 * (x * np.roll(y, -1) - np.roll(x, -1) * y).sum() - g["volume"]) <= 1e-9 * g["volume"]
+        k = int(np.argmin(np.linalg.norm(vr - vg[0], axis=1)))     # the same ring, started k corners later
+        assert np.allclose(np.roll(vr, -k, axis=0), vg, rtol=0, atol=1e-9)
+        to_ref = lambda j: (j + k) % p
+        assert ({frozenset(map(to_ref, f["vertices"])): f["adjacent_cell"] for f in g["faces"]}
+                == {frozenset(f["vertices"]): f["adjacent_cell"] for f in r["faces"]})
+        assert all(set(map(to_ref, g["adjacency"][j])) == set(r["adjacency"][to_ref(j)]) for j in range(p))
+    areas_ref, cents_ref = wndfc.network.midpt_secondary_voronoi(pts, L)       # pyvoro cells
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    areas, cents = wndfc.network.midpt_secondary_voronoi(pts, L)               # streamed cells
+    assert np.allclose(areas, areas_ref, rtol=1e-12, atol=0) and np.allclose(cents, cents_ref, rtol=0, atol=1e-9)
+
+
+@needs_stream_2d
+def test_voronoi_cells_2d_without_pyvoro(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    L = 10.0
+    pts = poisson_2d(100, L, seed=1)
+    cells = voronoi_cells_2d(pts, L)
+    areas = np.array([c["volume"] for c in cells])
+    assert len(cells) == 100 and np.isclose(areas.sum(), L * L)
+    assert np.allclose(areas, build_network(pts, L, "D").cell_areas, rtol=1e-12, atol=0)
+    assert all(len(c["vertices"]) == len(c["faces"]) == len(c["adjacency"]) >= 3 for c in cells)
+
+
+@needs_stream_2d
+def test_degenerate_v_without_pyvoro_says_what_it_needs(monkeypatch):
+    """A lattice is not a triangulation on the streamed pass; without pyvoro that is an error."""
+    monkeypatch.setitem(sys.modules, "pyvoro", None)
+    g = (np.arange(6) + 0.5) * (6.0 / 6)
+    lattice = np.array([(x, y) for x in g for y in g], dtype=float)
+    with pytest.raises(ImportError, match="jitter"):
+        build_network(lattice, 6.0, "V")
+    assert build_network(poisson_2d(40, 6.0, seed=1), 6.0, "V").n_edges == 120      # a generic input is fine
 
 
 def test_planar_dual_aliases():
