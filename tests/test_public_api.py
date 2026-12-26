@@ -476,7 +476,12 @@ def test_build_network_for_and_check_tiling(ntype, weight, dim):
 
 
 def test_version_matches_pyproject():
-    text = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
+    path = os.path.join(ROOT, "pyproject.toml")
+    if not os.path.exists(path):                            # an installed copy (a wheel): its metadata instead
+        from importlib.metadata import version
+        assert wndfc.__version__ == version("wndfc")
+        return
+    text = open(path, encoding="utf-8").read()
     assert wndfc.__version__ == re.search(r'^version\s*=\s*"([^"]+)"', text, re.M).group(1)
 
 
