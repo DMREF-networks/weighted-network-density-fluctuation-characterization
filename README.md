@@ -16,7 +16,7 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 
 ### Local install
 
-Requires Python 3.9–3.13 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, Python 3.9–3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
+Requires Python 3.10–3.13 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, Python 3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
 
 
 ```sh
@@ -118,14 +118,14 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 - **`w` (per-length mark, `w_eff / ell`):** passed to `compute_sigma2*`, `contact_plateau`, and all `small_r` / `small_r_3d` functions (`None` = unweighted `w = 1`).
 - **`L` (box/cell):** square/cubic side float `L`, or `pbc.Cell(A)` for general 2D periodic cells with row vectors `A` `(2, 2)`.
 
-### Pipelines ([`pipeline.py`](wndfc/pipeline.py))
+### Pipelines ([`pipeline.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/pipeline.py))
 
 | Function | Returns | Description |
 |---|---|---|
 | `run_pipeline(points, L, ntype="D", weight="length_power", *, theta=1.0, kmax=200.0, shell_mode="width", backend="numpy")` / `run_pipeline_3d(..., kmax=20.0)` | `(net, w_eff, chi)` | End-to-end 2D / 3D pipeline (`Network2D`/`3D`, `(E,)` `w_eff`, `ChiEll2D`/`3D`). |
 | `build_weighted_network(points, L, ntype, weight, *, dim=2, theta=1.0, c_area_mode="sec_vor", network_source="tessellation", edges=None, radii=None)` | `(net, w_eff, info)` | Checked network + weights. `info` keys: `tiling_resid`, `build_diag`. Raises `TilingError`. |
 
-### Inputs ([`generators.py`](wndfc/generators.py), [`loaders.py`](wndfc/loaders.py))
+### Inputs ([`generators.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/generators.py), [`loaders.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/loaders.py))
 
 | Function | Returns | Description |
 |---|---|---|
@@ -138,7 +138,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `load_edges(path)` | `ndarray (E, 2)` | 0-based integer edge index pairs. |
 | `load_packing(directory, *, edges=None, edges_search=True)` | `dict` | Keys: `points`, `cell`, `radii`, `edges`, `phi`, `name` (`radii`/`edges`/`phi` may be `None`). |
 
-### Networks & Periodic Cells ([`network.py`](wndfc/network.py), [`network_3d.py`](wndfc/network_3d.py), [`pbc.py`](wndfc/pbc.py))
+### Networks & Periodic Cells ([`network.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/network.py), [`network_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/network_3d.py), [`pbc.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/pbc.py))
 
 | Function / Class | Returns / Attributes | Description |
 |---|---|---|
@@ -152,7 +152,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `pbc.periodic_pairs(points, L, r)` | `ndarray (P, 2)` | Point index pairs within periodic distance `r`. |
 | `pbc.cell_volume(L)` / `pbc.nominal_side(L)` / `pbc.safe_radius(L)` | `float` | Cell measure `V`, nominal side `V^(1/d)`, and maximum unambiguous PBC radius. |
 
-### Weights ([`weights.py`](wndfc/weights.py), [`weights_3d.py`](wndfc/weights_3d.py))
+### Weights ([`weights.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/weights.py), [`weights_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/weights_3d.py))
 
 | Function / Constant | Returns | Description |
 |---|---|---|
@@ -167,7 +167,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `dual_diamond_planar` | `D` | 2D all networks; 3D `D`, `V`, `C` |
 | `d2_ring` | `D2` | 2D `D` triangulation (square box) |
 
-### Spectra & Variance ([`spectral.py`](wndfc/spectral.py), [`spectral_3d.py`](wndfc/spectral_3d.py), [`variance.py`](wndfc/variance.py), [`parseval.py`](wndfc/parseval.py))
+### Spectra & Variance ([`spectral.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/spectral.py), [`spectral_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/spectral_3d.py), [`variance.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/variance.py), [`parseval.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/parseval.py))
 
 | Function / Class | Returns / Attributes | Description |
 |---|---|---|
@@ -178,7 +178,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `ChiEll2D` / `ChiEll3D` | Dataclass | **Fields:** `k`, `chi_ell`, `chi_self`, `counts`. **Properties:** `n_bins`, `chi_distinct`. |
 | `Sigma2Result` / `Sigma2Result3D` | Dataclass | **Fields:** `R`, `sigma2`, `n_windows`. |
 
-### Real-Space Correlations (2D; [`h_ell.py`](wndfc/h_ell.py))
+### Real-Space Correlations (2D; [`h_ell.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/h_ell.py))
 
 | Function / Class | Returns / Attributes | Description |
 |---|---|---|
@@ -191,7 +191,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `hankel_inv_2d(k, f_k, r)` | `ndarray` | 2D inverse Hankel transform at `r`. |
 | `PairDeposits` | Dataclass | **Fields:** `r_edges`, `dep_self`, `dep_dist`, `sq_self`, `sq_dist`, `mom_self`, `mom_dist`, sampling metadata (`cutoff_capped`). |
 
-### Small-$R$ Analytic Predictions ([`small_r.py`](wndfc/small_r.py), [`small_r_3d.py`](wndfc/small_r_3d.py))
+### Small-$R$ Analytic Predictions ([`small_r.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r.py), [`small_r_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r_3d.py))
 
 | Function | Returns | Description |
 |---|---|---|
@@ -205,7 +205,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `g_d_form_factor(x, dim=2)` | `ndarray` | Orientation-averaged squared rod form factor. |
 | `porod_moment(net, weights, kmax, *, dim=2)` | `float` | Finite-`kmax` Porod moment normalizer. |
 
-### Diagnostics ([`small_r.py`](wndfc/small_r.py))
+### Diagnostics ([`small_r.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/small_r.py))
 
 Used for the paper's analysis and figures; not needed for a measurement.
 
@@ -215,7 +215,7 @@ Used for the paper's analysis and figures; not needed for a measurement.
 | `H_infty(B, dim=2)` | `ndarray` | Vertex-adjacent pair kernel for direction cosine `B`. |
 | `f_w_self_baseline(net, r_grid, weights=None)` | `ndarray` | Closed-form 2D self correlation `f_w(r)`. |
 
-### Metadata, I/O ([`norms.py`](wndfc/norms.py), [`io.py`](wndfc/io.py))
+### Metadata, I/O ([`norms.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/norms.py), [`io.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/io.py))
 
 | Function / Class | Returns | Description |
 |---|---|---|
@@ -326,4 +326,4 @@ If you use this code, please cite:
 
 [^1]: C. H. Rycroft, "VORO++: A three-dimensional Voronoi cell library in C++," Chaos 19, 041111 (2009). doi:10.1063/1.3215722
 
-[^2]: *Install note: pyvoro compiles voro++ from source when it is installed. One such build, on a GitHub-hosted Ubuntu 26.04 runner, returned wrong Voronoi cells. `wndfc` raises an error when the cells pyvoro returns do not fill the box. The container ([`Dockerfile`](Dockerfile)) is the tested environment.*
+[^2]: *Install note: pyvoro compiles voro++ from source when it is installed. One such build, on a GitHub-hosted Ubuntu 26.04 runner, returned wrong Voronoi cells. `wndfc` raises an error when the cells pyvoro returns do not fill the box. The container ([`Dockerfile`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/Dockerfile)) is the tested environment.*

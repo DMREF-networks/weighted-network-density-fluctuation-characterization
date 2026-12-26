@@ -17,7 +17,7 @@ pyvoro is optional. With pyvoro installed, results are identical to 4.5.0.
   compile stops the install. `wndfc/streaming/setup.py` remains for building
   against another voro++ source tree.
 - pyvoro is an extra (`pip install ".[pyvoro]"`), no longer a requirement.
-  Python 3.9 to 3.13 are supported; the extra builds on 3.9 and 3.10 only.
+  Python 3.10 to 3.13 are supported; the extra builds on 3.9 and 3.10 only.
 - Without pyvoro, `voronoi_cells_2d`, `midpt_secondary_voronoi` and
   `voronoi_cells_general` run on the streaming extension. Areas agree with
   pyvoro to rounding error (about 1e-14 relative), neighbour pairs are the
