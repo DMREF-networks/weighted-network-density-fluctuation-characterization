@@ -7,6 +7,7 @@
            both layouts; matplotlib is loaded by the plot command only
   command  ``run`` and ``plot`` as the first argument; a mistake is one line, status 2
   explore  the answers become the experiment, which is run and drawn
+  file     a point file as the pattern: one realisation, kmax and r_max in its point spacings
 """
 from __future__ import annotations
 
@@ -227,3 +228,56 @@ def test_explore_declined_or_without_a_terminal(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(EOFError()))
     assert cli.main(["explore"]) == 2
     assert "wndfc run" in capsys.readouterr().err
+
+
+# ---- a point file as the pattern --------------------------------------------------------
+
+def _points(tmp_path):
+    """36 points in a box of side 12 (point spacing 2), comma separated with a header row."""
+    path = str(tmp_path / "points.csv")
+    np.savetxt(path, np.random.default_rng(3).uniform(0.0, 12.0, size=(36, 2)), delimiter=",", header="x,y",
+               comments="")
+    return path
+
+
+def test_point_file_runs_once_in_its_own_spacing(tmp_path, capsys):
+    path, out = _points(tmp_path), str(tmp_path / "out")
+    exp = experiment.load({"patterns": ["load"], "file": path, "box": 12.0, "kmax": 3.0, "ensemble": 5,
+                           "weights": ["theta"], "measurements": ["spectral", "autocovariance"]})
+    assert exp["file"] == os.path.abspath(path)
+    argv, = experiment.calculations(exp)                                # one realisation, whatever the ensemble
+    assert argv == ["--load-file", exp["file"], "-L", "12.0", "--dim", "2", "--ntype", "D", "--weight",
+                    "length_power", "--theta", "1.0", "--kmax", "1.5", "--seed", "1", "--save-h-ell",
+                    "--h-ell-r-max", "3.0"]
+    assert experiment.summary(exp) == "1 calculations: 1 patterns x 1 networks x 1 weights x 1 realisation"
+    assert "x 5 seeds (the file once)" in experiment.summary({**exp, "patterns": ["poi", "load"]})
+    assert experiment.run(exp, out) == 0
+    assert "skipped header row" in capsys.readouterr().err               # the command's own WARN line
+    hand = str(tmp_path / "hand.npz")
+    assert cli.main([*argv, "--out", hand]) == 0
+    a, b = np.load(_file(out, "D_load_length_power_th1", 1)), np.load(hand)
+    assert all(np.array_equal(a[key], b[key]) for key in a.files) and sorted(a.files) == sorted(b.files)
+    z = np.load(os.path.join(out, "networks", "D_load_length_power_th1.npz"))
+    assert int(z["n_points"]) == 36 and float(z["L"]) == 12.0
+    if importlib.util.find_spec("matplotlib"):
+        assert cli.main(["plot", out]) == 0 and os.path.exists(os.path.join(out, "spectral_by_pattern.png"))
+
+
+def test_point_file_mistakes(tmp_path):
+    path = _points(tmp_path)
+    for given, text in (({"patterns": ["load"]}, "load needs file"),
+                        ({"patterns": ["load"], "file": path}, "load needs file"),
+                        ({"patterns": ["poi", "load"], "file": str(tmp_path / "none.csv"), "box": 12.0}, "no such file"),
+                        ({"patterns": ["load"], "file": path, "box": 12.0, "dim": 3}, "columns"),
+                        ({"file": 3}, "file: expected a file name")):
+        with pytest.raises(cli.CLIError, match=text):
+            experiment.load(given)
+    assert cli.main(["run", os.path.join(os.path.dirname(path), "none.json")]) == 2
+
+
+def test_explore_with_a_point_file(tmp_path, monkeypatch, capsys):
+    path, out = _points(tmp_path), str(tmp_path / "out")
+    _answer(monkeypatch, ["", "4", "nowhere.csv", path, "12", "3", "", "theta", "", "", "none", out, ""])
+    assert cli.main(["explore"]) == 0
+    assert "1 calculations: 1 patterns x 1 networks x 1 weights" in capsys.readouterr().out
+    assert os.path.exists(_file(out, "D_load_length_power_th1", 1))
