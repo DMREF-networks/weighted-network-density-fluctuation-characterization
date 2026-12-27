@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+A progress bar on the command line. Results are unchanged.
+
+### Added
+
+- The `wndfc` command draws a progress bar for the spectral density, the
+  direct variance and the pair deposits, with the elapsed time and an
+  estimate of the time left. It is drawn on the error stream, only when that
+  is a terminal, and erased when the stage ends. `--no-progress` turns it
+  off. In Python, `wndfc.progress.enabled = True` turns it on.
+
+### Changed
+
+- `compute_sigma2` and `compute_sigma2_3d` evaluate the windows in 20 slices
+  instead of one call, so that the bar can move. The values are the same bit
+  for bit.
+
 ## 4.7.0
 
 Python 3.14 and 3.15. Results are unchanged, except in the last digit where
