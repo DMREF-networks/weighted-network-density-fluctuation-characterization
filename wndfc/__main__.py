@@ -29,7 +29,7 @@ import numpy as np
 from . import __version__, progress
 from .generators import hip_2d, hip_m_for_target_n, poisson_2d, poisson_3d, url_2d, url_3d
 from .io import save_result
-from .loaders import load_edges, load_lattice, load_packing, load_points_2d, load_points_3d
+from .loaders import _read_points, load_edges, load_lattice, load_packing
 from .pbc import Cell, cell_volume, nominal_side, safe_radius
 from .norms import build_metadata
 from .pipeline import TilingError, build_weighted_network
@@ -167,16 +167,24 @@ def resolve_points(args) -> Source:
         points, L, radii, edges, phi = pk["points"], pk["cell"], pk["radii"], pk["edges"], pk["phi"]
         gen, source = "packing", os.path.abspath(args.load_packing)
     elif args.load_file is not None:
-        loader = load_points_3d if args.dim == 3 else load_points_2d
-        points, detected_L = loader(args.load_file, box_size=args.box_size)
-        L = float(args.box_size) if args.box_size is not None else detected_L
+        if args.lattice_file is not None and args.dim != 2:
+            raise CLIError("ERROR: --lattice-file is 2D only")
+        if args.box_size is None and args.lattice_file is None:
+            raise CLIError("ERROR: --load-file needs the box: -L SIDE, or --lattice-file for a general 2D cell")
+        try:
+            points = _read_points(args.load_file, args.dim)
+            L = load_lattice(args.lattice_file) if args.lattice_file is not None else float(args.box_size)
+            if args.edges_file is not None:
+                edges = load_edges(args.edges_file)
+        except (OSError, ValueError) as exc:
+            raise CLIError(f"ERROR: {exc}") from exc
         gen, source = "load", os.path.abspath(args.load_file)
-        if args.lattice_file is not None:
-            if args.dim != 2:
-                raise CLIError("ERROR: --lattice-file is 2D only")
-            L = load_lattice(args.lattice_file)
-        if args.edges_file is not None:
-            edges = load_edges(args.edges_file)
+        side = L.L if isinstance(L, Cell) and L.is_square else L
+        span = float(np.ptp(points, axis=0).max()) if points.size else 0.0
+        if not isinstance(side, Cell) and span > side * (1.0 + 1e-9):
+            raise CLIError(f"ERROR: the points of {args.load_file} span {span:.6g}, more than the box side "
+                           f"{side:g}: wrapped into the box they would fold onto each other.  Check -L "
+                           "(an unwrapped periodic configuration must be wrapped into [0, L) first)")
     else:
         if args.box_size is None:
             raise CLIError("ERROR: --box-size is required with a generator")
