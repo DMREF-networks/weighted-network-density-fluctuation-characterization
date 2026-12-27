@@ -47,6 +47,7 @@ Issues = "https://github.com/DMREF-networks/weighted-network-density-fluctuation
 [project.optional-dependencies]
 test = ["pytest>=7"]
 figures = ["matplotlib>=3.7"]
+plot = ["matplotlib>=3.7"]                   # wndfc plot
 streaming = ["Cython>=0.29"]
 pyvoro = ["pyvoro==1.3.2"]
 gpu = ["cupy-cuda12x>=12"]
