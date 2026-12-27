@@ -27,12 +27,14 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Programming Language :: C++",
   "Programming Language :: Cython",
 ]
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.10,<3.16"
 dependencies = [
-  "numpy>=1.24,<2.2",
+  "numpy>=1.24,<3",
   "scipy>=1.10",
   "numba>=0.58",
 ]
@@ -60,9 +62,10 @@ wndfc = ["c_voro/**/*", "streaming/*.pyx", "streaming/*.hpp"]
 
 # Wheels (.github/workflows/wheels.yml): the Pythons of requires-python, on 64-bit Linux
 # (glibc), Windows and Apple-silicon macOS, the platforms numba has wheels for.  Each wheel
-# is installed and the suite run against it from outside the source tree.
+# is installed and the suite run against it from outside the source tree.  No free-threaded
+# builds (cp314t, cp315t): the extension does not declare itself safe without the GIL.
 [tool.cibuildwheel]
-skip = ["*-musllinux_*"]
+skip = ["*-musllinux_*", "cp3??t-*"]
 archs = ["auto64"]
 test-extras = ["test"]
 test-environment = { WNDFC_TEST_ROOT = "installed" }      # the tests import the wheel, not the checkout
