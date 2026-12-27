@@ -4,7 +4,7 @@
   run      pattern x network x weight x seed calculations; each file equals, array for
            array, the one the same command line writes; the network of the first seed
   plot     ensemble curves on the paper's axes (2D and 3D); one image per measurement in
-           both layouts; matplotlib is loaded by the plot command only
+           each comparison; matplotlib is loaded by the plot command only
   command  ``run`` and ``plot`` as the first argument; a mistake is one line, status 2
   explore  the answers become the experiment, which is run and drawn
   file     a point file as the pattern: one realisation, kmax and r_max in its point spacings
@@ -153,11 +153,12 @@ def test_curves_on_the_papers_axes(ran, tmp_path):
 
 def test_plot_writes_one_image_per_measurement(ran, capsys):
     pytest.importorskip("matplotlib")
-    for by in ("pattern", "weight"):
-        assert cli.main(["plot", ran, "--by", by]) == 0
+    assert cli.main(["plot", ran]) == 0                                  # the default: weights compared
+    assert cli.main(["plot", ran, "--compare", "pattern", "network", "--no-networks"]) == 0
+    for by in ("weight", "pattern", "network"):
         for measure in ("spectral", "variance", "autocovariance"):
-            assert os.path.getsize(os.path.join(ran, f"{measure}_by_{by}.png")) > 10_000
-    assert capsys.readouterr().out.count("saved:") == 6
+            assert os.path.getsize(os.path.join(ran, f"{measure}_compare_{by}.png")) > 10_000
+    assert capsys.readouterr().out.count("saved:") == 9
 
 
 def test_plot_without_saved_networks(ran, tmp_path):
@@ -165,7 +166,7 @@ def test_plot_without_saved_networks(ran, tmp_path):
     from wndfc import plotting
     out = str(tmp_path / "root")                                         # a plain --out-root directory
     assert cli.main(["--poisson", "36", "-L", "6", "--kmax", "3", "--seed", "1", "--out-root", out]) == 0
-    for by in ("pattern", "weight"):
+    for by in ("weight", "pattern", "network"):
         fig = plotting.figure(out, "spectral", by)
         assert len(fig.axes) == 1 and fig.axes[0].get_xscale() == "log"
     assert plotting.figure(out, "variance") is None
@@ -206,7 +207,7 @@ def test_explore_asks_runs_and_draws(tmp_path, monkeypatch, capsys):
     drawn = importlib.util.find_spec("matplotlib") is not None
     _answer(monkeypatch, ["", "1", "6", "2", "", "3",                    # 2D, Poisson, 6 a side, 2 seeds, kmax 3
                           "d v", "theta d2", "theta d", "", "",          # D2 is not offered with V: asked again
-                          *(["weight", "n"] if drawn else ["none"]), out, ""])
+                          *(["weight network", "n"] if drawn else ["none"]), out, ""])
     assert cli.main(["explore"]) == 0
     text = capsys.readouterr().out
     assert "left out: D2" in text and text.count("not understood") == 1
@@ -217,7 +218,8 @@ def test_explore_asks_runs_and_draws(tmp_path, monkeypatch, capsys):
     assert saved == experiment.load({"patterns": ["poi"], "n_side": 6, "ensemble": 2, "kmax": 3.0,
                                      "networks": ["D", "V"], "weights": ["theta", "D"]})
     assert os.path.exists(_file(out, "V_poi_dual_diamond_planar", 2))
-    assert os.path.exists(os.path.join(out, "spectral_by_weight.png")) == drawn
+    for by in ("weight", "network"):
+        assert os.path.exists(os.path.join(out, f"spectral_compare_{by}.png")) == drawn
 
 
 def test_explore_declined_or_without_a_terminal(tmp_path, monkeypatch, capsys):
@@ -260,7 +262,8 @@ def test_point_file_runs_once_in_its_own_spacing(tmp_path, capsys):
     z = np.load(os.path.join(out, "networks", "D_load_length_power_th1.npz"))
     assert int(z["n_points"]) == 36 and float(z["L"]) == 12.0
     if importlib.util.find_spec("matplotlib"):
-        assert cli.main(["plot", out]) == 0 and os.path.exists(os.path.join(out, "spectral_by_pattern.png"))
+        assert cli.main(["plot", out]) == 0
+        assert os.path.exists(os.path.join(out, "spectral_compare_weight.png"))
 
 
 def test_point_file_mistakes(tmp_path):
