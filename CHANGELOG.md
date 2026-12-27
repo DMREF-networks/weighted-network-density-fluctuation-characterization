@@ -1,9 +1,27 @@
 # Changelog
 
+## Unreleased
+
+Python 3.14 and 3.15. Results are unchanged, except in the last digit where
+NumPy's own routines differ between its versions.
+
+### Changed
+
+- Python 3.10 to 3.15 are supported, with wheels for each on Linux, Windows
+  and Apple-silicon macOS. There are no wheels for free-threaded Python.
+- NumPy below 3 is accepted (it was below 2.2), so a new install gets the
+  current NumPy: 2.2 on Python 3.10, 2.4 on 3.11, 2.5 from 3.12. The pinned
+  container (NumPy 1.26.4) is unchanged. Compared with NumPy 2.1, `d2_ring`
+  weights and their spectra (on NumPy 2.5) and the moments of
+  `sample_pair_deposits` (from NumPy 2.4) differ in the last digit, at most
+  1e-15 relative; every other weight, network and spectrum compared is the
+  same bit for bit.
+
 ## 4.6.0
 
 The package installs as `wndfc` and has wheels on PyPI. pyvoro is optional.
-With pyvoro installed, results are identical to 4.5.0.
+With pyvoro installed, results are identical to 4.5.0. This is the first
+release on PyPI; earlier versions are GitHub releases.
 
 ### Added
 
