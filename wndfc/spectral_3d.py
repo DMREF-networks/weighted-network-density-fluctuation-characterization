@@ -20,6 +20,7 @@ import numpy as np
 from numba import njit, prange
 
 from .network_3d import Network3D
+from .progress import track
 from .spectral import _bin, _mode_intensities, _bin_accumulate, _bin_finalize
 
 
@@ -130,16 +131,17 @@ def compute_chi_ell_3d(net: Network3D, weights: np.ndarray, *,
                      counts=np.zeros(0, dtype=np.int64))
     if net.n_edges == 0:
         return empty
+    # numba and cupy: the bar counts modes, about (4 pi / 3) kmax^3 V / (2 pi)^3 of them
+    tiles = track(_k_tiles_3d(net.L, kmax, rows_per_tile), kmax ** 3 * net.L ** 3 / (6.0 * np.pi ** 2),
+                  "chi", size=lambda tile: tile[1].size)
     if backend == "cupy":
         from .spectral_gpu import _compute_chi_cupy
-        k, chi, chi_self, counts = _compute_chi_cupy(
-            net, weights, _k_tiles_3d(net.L, kmax, rows_per_tile),
-            dk, shell_mode, chunk_size)
+        k, chi, chi_self, counts = _compute_chi_cupy(net, weights, tiles, dk, shell_mode, chunk_size)
         return ChiEll3D(k=k, chi_ell=chi, chi_self=chi_self, counts=counts)
     if backend == "numba":
         half = 0.5 * (net.edges_v2 - net.edges_v1)
         acc: dict = {}
-        for kv, km in _k_tiles_3d(net.L, kmax, rows_per_tile):
+        for kv, km in tiles:
             total, self_ = _mode_intensities_3d_numba_kernel(
                 np.ascontiguousarray(net.edges_midpoints, dtype=np.float64),
                 np.ascontiguousarray(half, dtype=np.float64),
