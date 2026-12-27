@@ -24,6 +24,8 @@ clearer handling of input files and mistakes. Results are unchanged.
 - `wndfc explore` asks for the experiment on the terminal, runs it and draws
   it.
 - `wndfc --version`.
+- Result files store two more moment sums, `sum_w2l4` and `sum_w2l5` (the
+  sums of w^2 ell^4 and w^2 ell^5 over the edges, w the weight per length).
 - Comma-separated point files are read (only whitespace-separated ones were,
   whatever the README said). One header row is skipped, with a warning.
 
