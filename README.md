@@ -1,12 +1,14 @@
 # wndfc: weighted-network-density-fluctuation-characterization
 
+[Install](#pip-install) | [Usage](#usage) | [Python API](#python-api-reference) | [CLI](#cli-reference) | [Output files](#output-file-schemas) | [Reproduce the paper](#reproduce-the-paper) | [Figures](#figures) | [Citation](#citation)
+
 ## About
 
 This code generates network structures by computing the spatial tessellation of a point pattern or by loading a network configuration. It then applies a prescribed weighting scheme to the edges of the structure.
 
 The code can be used to compute the orientationally averaged weighted network spectral density, the weighted edge length variance, or the weighted network autocovariance.
 
-The structures are assumed to be in a periodic square or cubic box.
+The structures are assumed to be in a periodic square or cubic box, or in a general periodic cell in 2D.
 
 Companion code for the paper cited [below](#citation). Import and command name: `wndfc`.
 
@@ -21,71 +23,23 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 Python 3.10–3.15 on Linux, Windows and Apple-silicon Mac; no compiler needed. This installs the `wndfc` package and command. The figure scripts and the tests are in this repository, not in the package. On an Intel Mac, use the Docker route.
 
 ```sh
-pip install wndfc
+python -m venv .venv && source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install "wndfc[plot]"
+wndfc explore
 ```
 
-### Local install
+<p align="center">
+  <img src="https://raw.githubusercontent.com/DMREF-networks/weighted-network-density-fluctuation-characterization/main/docs/spectral_compare_weight.png" width="560" alt="Delaunay networks on Poisson and URL points, and their weighted spectral densities for two weights">
+</p>
 
-Requires Python 3.10–3.15 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, or `pip install "wndfc[pyvoro]"` from PyPI; Python 3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
 
+`pip install wndfc` is enough without figures; `"wndfc[plot]"` adds matplotlib for [`wndfc plot`](#sets-of-runs-and-their-figures); `"wndfc[gpu]"` adds the CuPy backend ([install notes](#install-notes)).
 
-```sh
-git clone https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization.git
-cd weighted-network-density-fluctuation-characterization
-```
-
-Create a Python 3.10 environment with the lines for your system (skip the first line of each if 3.10 is already installed):
-```sh
-# Windows
-winget install Python.Python.3.10
-py -3.10 -m venv .venv
-.venv\Scripts\activate
-
-# Mac
-brew install python@3.10
-python3.10 -m venv .venv && source .venv/bin/activate
-
-# Linux, where the dist offers 3.10
-sudo apt install python3.10 python3.10-venv
-python3.10 -m venv .venv && source .venv/bin/activate
-
-# Linux otherwise
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv venv --python 3.10 --seed .venv && source .venv/bin/activate # from a new terminal
-```
-
-Then install and check:
-```sh
-pip install -e ".[test,figures]"                # extras: pytest + matplotlib for figures/
-python -m pytest tests -q                       # verifies the build (~3 min)
-```
-
-### Docker
-
-Reproduce the paper's results with this route. Pinned Python 3.10 and locked dependencies, no local build. Use the local install if you're developing.
-```sh
-docker build -t wndfc .                         # ~5 min; builds pyvoro
-docker run --rm wndfc                           # no command → runs the test suite
-# mount /out so results survive --rm
-docker run --rm -v "$PWD/out:/out" wndfc wndfc \
-    --poisson 1600 -L 40 --ntype D --weight length_power --zeta 2 \
-    --kmax 30 --out /out/run.npz
-```
-
-### Install notes
-
-**Streaming extension:** Built by the install. It computes Voronoi cells one at a time and stores them in flat arrays (up to ~95% less memory than pyvoro). After pulling a new version, run `pip install -e .` again to rebuild it. `WNDFC_NO_STREAM=1` switches to pyvoro, if installed. To build against another voro++ source tree (`VOROPP_SRC`, `VOROPP_2D_SRC`):
-```sh
-pip install -e ".[streaming]"
-python wndfc/streaming/setup.py build_ext --inplace
-```
-**CUDA GPU spectra (2D/3D):** The spectral sum is `O(edges x wavevectors)` and dominates runtime at large N or high `kmax`. The CuPy backend moves that sum onto the GPU.
-```sh
-pip install "wndfc[gpu]"                        # in a clone: pip install -e ".[gpu]"
-```
-Select with `--chi-backend cupy` or `backend="cupy"` (only the spectral sum runs on the GPU). The `[gpu]` extra targets CUDA 12.x; otherwise install a CuPy build matching your CUDA version. Float64 throughout, so consumer cards are slow.
+Every push runs the [test suite](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/tree/main/tests) on Linux with both voro++ routes ([workflow](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/actions/workflows/tests.yml)); each released wheel is tested on Linux, Windows and macOS.
 
 ## Usage
+
+**Two weights per edge.** `w_eff` is the kernel weight, the total an edge carries; `w = w_eff / ell` is the same weight per unit length. The spectral density, the autocovariance and saved results take `w_eff`; the variance and the small-`R` formulas take `w`.
 
 ```sh
 # Delaunay network on 1600 uniform i.i.d. points in [0, 40)^2, apex-based (𝒟) weights;
@@ -118,6 +72,22 @@ res = wndfc.load_result("run.npz")
 x, y = wndfc.axes(res["metadata"], res["k"], res["chi_ell"])
 ```
 
+### Sets of runs and their figures
+
+```sh
+pip install "wndfc[plot]"
+wndfc explore                        # asks for the experiment, runs it, draws it
+wndfc run experiment.json            # the same from a file; results in outputs/experiment/
+wndfc plot outputs/experiment        # redraw from the saved results
+```
+
+An experiment file is a JSON object; `wndfc run --help` lists the keys and their defaults:
+```json
+{"patterns": ["poi", "url"], "networks": ["D"], "weights": ["length_power", "dual_diamond_planar"],
+ "ensemble": 3, "measurements": ["spectral", "variance"]}
+```
+To use your own points, choose "Load coordinates from a file" in `wndfc explore`, or set `"patterns": ["load"]` with `"file"` and `"box"` (the side of the periodic box) in the experiment file. Each calculation is the ordinary `wndfc` command, so the result files are the ones described under [Output File Schemas](#output-file-schemas). `wndfc plot DIR --compare weight pattern network` chooses what shares a chart (one or more; default `weight`); `wndfc plot --help` explains where the variance line from the spectrum sits below the sampled one.
+
 ---
 
 ## Python API Reference
@@ -142,7 +112,7 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `poisson_2d(N, L, *, seed=None)` / `poisson_3d` | `ndarray (N, d)` | Uniform points in `[0, L)^d`. |
 | `url_2d(n_side, L, *, a=0.0, seed=None)` / `url_3d` | `ndarray (N, d)` | `n_side^d` lattice with uniform shifts in `[-a/2, a/2)^d`. |
 | `hip_2d(M, L, *, seed=None)` | `ndarray (N, 2)` | In-box intersections of `M` random lines. |
-| `load_points_2d(path, *, box_size=None, delimiter=None)` / `load_points_3d` | `(points, L)` | Coordinates from text/CSV/`.npy`; infers `L = ceil(max)` if omitted. |
+| `load_points_2d(path, *, box_size=None, delimiter=None)` / `load_points_3d` | `(points, L)` | Coordinates from text/CSV/`.npy`; infers `L = ceil(max)`, with a warning, if omitted. |
 | `load_lattice(path)` | `Cell` | 2D periodic `Cell` from a `(2, 2)` lattice matrix file. |
 | `load_radii(path)` | `ndarray (N,)` | Per-point radii for power/radical constructions. |
 | `load_edges(path)` | `ndarray (E, 2)` | 0-based integer edge index pairs. |
@@ -161,6 +131,15 @@ All symbols below are exported at top level (`import wndfc`) except `wndfc.pbc.*
 | `pbc.wrap_to_box(p, L)` / `pbc.unwrap_relative(ref, target, L)` | `ndarray` | Wraps into primary cell / unwraps `target` relative to `ref`. |
 | `pbc.periodic_pairs(points, L, r)` | `ndarray (P, 2)` | Point index pairs within periodic distance `r`. |
 | `pbc.cell_volume(L)` / `pbc.nominal_side(L)` / `pbc.safe_radius(L)` | `float` | Cell measure `V`, nominal side `V^(1/d)`, and maximum unambiguous PBC radius. |
+
+### Geometry ([`geometry.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/geometry.py))
+
+| Function / Class | Returns | Description |
+|---|---|---|
+| `lift_simplices(points, ids, box)` | `ndarray (T, k+1, d)` | Corner positions of `T` periodic simplices, each in one image (`box` = float or `Cell`). |
+| `simplex_measure(corners, signed=False)` | `ndarray (T,)` | Segment lengths, triangle areas (2D or 3D) or tetrahedron volumes. |
+| `power_centers(corners, weights=None, degenerate="raise")` | `ndarray (T, 2)` | Power centres of 2D triangles (circumcentres without weights). |
+| `SimplexMesh.from_ids(points, ids, box)` / `SimplexMesh.from_faces(net)` | `SimplexMesh` | Lifted corners with cached `centroid`, `measure`, `circumcentre`; `power_centers(w)`. |
 
 ### Weights ([`weights.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/weights.py), [`weights_3d.py`](https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization/blob/main/wndfc/weights_3d.py))
 
@@ -230,7 +209,7 @@ Used for the paper's analysis and figures; not needed for a measurement.
 | Function / Class | Returns | Description |
 |---|---|---|
 | `build_metadata(*, net, w_eff, dim, gen, tess, scheme, theta, seed, ens, k_max, n_bins, shell_mode, code_version, with_wedge=True, extra=None)` | `dict` | Run metadata dictionary. |
-| `moment_sums(edge_lengths, w_eff, k_max, dim)` | `dict` | `sum_wl`, `sum_w2l`, `sum_w2l2`, `sum_w2l3`, `sum_w2l_kmax`. |
+| `moment_sums(edge_lengths, w_eff, k_max, dim)` | `dict` | `sum_wl`, `sum_w2l`, `sum_w2l2`, `sum_w2l3`, `sum_w2l4`, `sum_w2l5`, `sum_w2l_kmax`. |
 | `vertex_wedge_sum(net, w_eff)` | `float` | Weighted vertex wedge sum scalar. |
 | `derived(meta)` | `dict` | Read-time scalars: `lambda_ell`, `rho_w`, `mean_wl`, `mean_w2l`, `mean_w2l2`, `mean_w2l3`, `mean_w2l_kmax`, `C_d`, `K_d`, `chi_self_0`, `porod_tail`. |
 | `axes(meta, k, chi)` | `(ndarray, ndarray)` | Dimensionless rescaled `(x, y)` plot coordinates. |
@@ -246,6 +225,8 @@ wndfc SOURCE [OPTIONS]
 python -m wndfc SOURCE [OPTIONS]
 ```
 Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check failed.
+
+`wndfc explore`, `wndfc run FILE [DIR]` and `wndfc plot DIR` are described under [Sets of runs and their figures](#sets-of-runs-and-their-figures).
 
 ### Source (pick one)
 
@@ -288,6 +269,7 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 | `--out-root DIR` | — | Write to `DIR/<tag>/<tag>_seed<S>.npz`, `<tag>` = `<ntype>_<gen>_<weight>[_th<theta>]` (`wndfc.dir_tag`; the layout `figures/` uses). |
 | `--save-weights`, `--save-edge-data` | `False` | Include `w`/`ell` or full edge/cell arrays in result `.npz`. |
 | `--no-progress` | `False` | No progress bar (one is drawn on the error stream when that is a terminal). |
+| `--version` | — | Print the package version. |
 
 ---
 
@@ -306,7 +288,85 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 
 **`metadata` keys:**
 - **Identity & grid:** `gauge`, `d`, `L`, `V`, `N_ell`, `gen`, `tess`, `scheme`, `theta`, `seed`, `ens`, `code_version`, `cell`, `dk`, `k_max`, `n_bins`, `shell_mode`
-- **Sums & diagnostics:** `sum_wl`, `sum_w2l`, `sum_w2l2`, `sum_w2l3`, `sum_w2l_kmax`, `vertex_wedge_sum`, `rho_w_emp`, `source`, `chi_backend`, `network_source`, `c_area_mode`, `phi`, `contact_stats`, `sigma2`, `h_ell`
+- **Sums & diagnostics:** `sum_wl`, `sum_w2l`, `sum_w2l2`, `sum_w2l3`, `sum_w2l4`, `sum_w2l5` (these two from 4.8.0 on), `sum_w2l_kmax`, `vertex_wedge_sum`, `rho_w_emp`, `source`, `chi_backend`, `network_source`, `c_area_mode`, `phi`, `contact_stats`, `sigma2`, `h_ell`
+
+### Experiment directory (`wndfc run`)
+
+`DIR/experiment.json` holds the experiment as run and the `wndfc` version. The results are in the `--out-root` layout, `DIR/<tag>/<tag>_seed<S>.npz`. `DIR/networks/<tag>.npz` holds the edges of the first seed of each 2D network (`v1`, `v2`, per-length weights `w`, `L`, `n_points`) for `wndfc plot`.
+
+## Reproduce the paper
+
+`pip install wndfc` is all you need to use the package. This section is for reproducing the paper's results and for development: the pinned container, an install from source, and the figure scripts, which are in this repository and not in the pip package.
+
+### Local install
+
+Requires Python 3.10–3.15 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, or `pip install "wndfc[pyvoro]"` from PyPI; Python 3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
+
+
+```sh
+git clone https://github.com/DMREF-networks/weighted-network-density-fluctuation-characterization.git
+cd weighted-network-density-fluctuation-characterization
+```
+
+Create a Python environment with the lines for your system.
+
+```sh
+# 3.10 - 3.15
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+# 3.10
+python3.10 -m venv .venv && source .venv/bin/activate   # Windows: py -3.10 -m venv .venv
+```
+<!-- (skip the first line of each if 3.10 is already installed):
+```sh
+# Windows
+winget install Python.Python.3.10
+py -3.10 -m venv .venv
+.venv\Scripts\activate
+
+# Mac
+brew install python@3.10
+python3.10 -m venv .venv && source .venv/bin/activate
+
+# Linux, where the dist offers 3.10
+sudo apt install python3.10 python3.10-venv
+python3.10 -m venv .venv && source .venv/bin/activate
+
+# Linux otherwise
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv --python 3.10 --seed .venv && source .venv/bin/activate # from a new terminal
+``` -->
+
+Then install and check:
+```sh
+pip install -e ".[test,figures]"                # extras: pytest + matplotlib for figures/
+# on Python 3.10, add pyvoro for the reference comparisons: pip install -e ".[test,figures,pyvoro]"
+python -m pytest tests -q                       # verifies the build (~3 min)
+```
+
+### Docker
+
+Reproduce the paper's results with this route. Pinned Python 3.10 and locked dependencies, no local build. Use the local install if you're developing.
+```sh
+docker build -t wndfc .                         # ~5 min; builds pyvoro
+docker run --rm wndfc                           # no command → runs the test suite
+# mount /out so results survive --rm
+docker run --rm -v "$PWD/out:/out" wndfc wndfc \
+    --poisson 1600 -L 40 --ntype D --weight length_power --zeta 2 \
+    --kmax 30 --out /out/run.npz
+```
+
+### Install notes
+
+**Streaming extension:** Built by the install. It computes Voronoi cells one at a time and stores them in flat arrays (up to ~95% less memory than pyvoro). After pulling a new version, run `pip install -e .` again to rebuild it. `WNDFC_NO_STREAM=1` switches to pyvoro, if installed. To build against another voro++ source tree (`VOROPP_SRC`, `VOROPP_2D_SRC`):
+```sh
+pip install -e ".[streaming]"
+python wndfc/streaming/setup.py build_ext --inplace
+```
+**CUDA GPU spectra (2D/3D):** The spectral sum is `O(edges x wavevectors)` and dominates runtime at large N or high `kmax`. The CuPy backend moves that sum onto the GPU.
+```sh
+pip install "wndfc[gpu]"                        # in a clone: pip install -e ".[gpu]"
+```
+Select with `--chi-backend cupy` or `backend="cupy"` (only the spectral sum runs on the GPU). The `[gpu]` extra targets CUDA 12.x; otherwise install a CuPy build matching your CUDA version. Float64 throughout, so consumer cards are slow.
 
 ## Figures
 

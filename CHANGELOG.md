@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.8.0
 
 A progress bar on the command line, sets of runs with their figures, and
 clearer handling of input files and mistakes. Results are unchanged.
