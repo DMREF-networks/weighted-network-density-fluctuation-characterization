@@ -1,14 +1,17 @@
-"""``wndfc plot DIR [--by pattern|weight] [--no-networks]``: the results under a directory in the
-``--out-root`` layout, averaged over seeds on the paper's scaled axes.  It reads saved
-files only, and matplotlib is imported here and nowhere else in the package.
+"""``wndfc plot DIR [--compare weight pattern network] [--no-networks]``: the results under a
+directory in the ``--out-root`` layout, averaged over seeds on the paper's scaled axes.  It
+reads saved files only, and matplotlib is imported here and nowhere else in the package.
 
-  --by pattern   one column per point pattern: its network on top, a curve per weight below
-  --by weight    one row per point pattern: a network panel per weight, edge widths following
-                 the weight, and a chart with a curve per weight
+``--compare`` names what shares a chart; one or more of:
 
-One image per measurement found in the files (spectral, variance, autocovariance), written
-to ``DIR/<measurement>_by_<layout>.png``.  A band of one standard error is drawn from three
-seeds on.  Network panels need the ``networks/`` files that ``wndfc run`` writes (2D).
+  weight    one curve per weight; a chart per point pattern and network (the default)
+  pattern   one curve per point pattern; a chart per weight and network
+  network   one curve per network; a chart per point pattern and weight
+
+One image per measurement found in the files (spectral, variance, autocovariance) and per
+comparison, written to ``DIR/<measurement>_compare_<what>.png``.  A band of one standard
+error is drawn from three seeds on.  A network is drawn above each column of charts from
+the ``networks/`` files that ``wndfc run`` writes (2D); ``--no-networks`` leaves them out.
 
 In the variance image, markers (direct) are sampled windows and lines (spectral)
 are the integral of the binned spectrum. Lines from the spectral approach can
@@ -43,6 +46,8 @@ from .weight_names import SCHEME
 PATTERN = {"poi": "Poisson", "url": "URL", "hip": "HIP", "load": "Loaded", "packing": "Packing"}
 SYMBOL = {"V": r"$\mathcal{V}$", "T": r"$\mathcal{T}$", "D": r"$\mathcal{D}$", "D2": r"$\mathcal{D}_2$"}
 COLORS = ("#12559A", "#C44716", "#DE9800", "#A274CB", "#2E8B57", "#CE0043", "#5B6770", "#00A3A3")
+NETWORK_COLOR = {"C": "#DE9800", "D": "#005897", "G": "#A274CB", "V": "#CE0043"}      # the paper's figures
+PARTS = ("pattern", "network", "weight")                    # what a set of runs is told apart by
 NEEDS = {"spectral": "chi_ell", "variance": "sigma2_direct", "autocovariance": "h_ell_self"}
 YSCALE = {"spectral": "log", "variance": "log", "autocovariance": "linear"}
 
@@ -105,6 +110,15 @@ def curves(rs: list, measure: str) -> list:
     return [(x, np.array(total), "-", "total"), (x, np.array(distinct), "--", "distinct")]
 
 
+def _name(part: str, value, panel: bool = False) -> str:
+    """A pattern, a network or a weight (scheme, theta) in the paper's symbols; ``panel``: as a title."""
+    if part == "pattern":
+        return PATTERN.get(value, value)
+    if part == "network":
+        return f"{value} network" if panel else value
+    return rf"$\zeta = {value[1]:g}$" if value[0] == "theta" else SYMBOL.get(value[0], value[0])
+
+
 def _chart(ax, series: list, measure: str, d: int, legend: bool = True):
     """Draw ``[(results, colour, label)]`` on one axis: a colour per label, and a line style
     per curve name where a measurement has several."""
@@ -152,66 +166,62 @@ def _network(ax, path: str, color: str, by_weight: bool):
     ax.set(xlim=(0.5 * (L - side), 0.5 * (L + side)), ylim=(0.5 * (L - side), 0.5 * (L + side)))
 
 
-def figure(directory: str, measure: str, by: str = "pattern", networks: bool = True):
-    """The figure of one measurement, or None when no file under ``directory`` holds it;
-    the charts alone with ``networks=False``."""
+def figure(directory: str, measure: str, compare: str = "weight", networks: bool = True):
+    """The figure of one measurement, or None when no file under ``directory`` holds it.
+    Each chart has one curve per value of ``compare`` (pattern, network or weight); there is
+    a chart per combination of the other two, patterns across (weights when the patterns are
+    compared), with the network of each column above it unless ``networks=False``."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    found = groups(directory, measure)
+    found = {(gen, tess, (scheme, theta)): rs for (gen, tess, scheme, theta), rs in groups(directory, measure).items()}
     if not found:
         return None
-    patterns = list(dict.fromkeys(key[0] for key in found))
-    kinds = list(dict.fromkeys(key[1:] for key in found))      # (network, scheme, theta), in file order
-    several = len({kind[0] for kind in kinds}) > 1
-    color = {kind: COLORS[i % len(COLORS)] for i, kind in enumerate(kinds)}
-    label = {kind: (kind[0] + " " if several else "")
-             + (rf"$\zeta = {kind[2]:g}$" if kind[1] == "theta" else SYMBOL.get(kind[1], kind[1]))
-             for kind in kinds}
+    c = PARTS.index(compare)
+    col, row = [i for i in (0, 2, 1) if i != c]
+    values = [list(dict.fromkeys(key[i] for key in found)) for i in range(3)]
+    color = {v: COLORS[i % len(COLORS)] for i, v in enumerate(values[c])}
+    if compare == "network":
+        color.update({v: NETWORK_COLOR[v] for v in values[c] if v in NETWORK_COLOR})
     d = int(next(iter(found.values()))[0]["metadata"]["d"])
-    network = {key: rs[0]["network"] for key, rs in found.items()}
-
-    def series(pattern):
-        return [(found[(pattern, *kind)], color[kind], label[kind]) for kind in kinds if (pattern, *kind) in found]
-
-    drawn = networks and d == 2 and any(os.path.exists(path) for path in network.values())
-    if by == "pattern":
-        rows = 2 if drawn else 1
-        fig, axs = plt.subplots(rows, len(patterns), figsize=(4.6 * len(patterns), 4.2 * rows), squeeze=False,
-                                layout="constrained")
-        for j, pattern in enumerate(patterns):
-            if drawn:
-                first = next(key for key in found if key[0] == pattern)
-                _network(axs[0, j], network[first], "0.25", False)
-            axs[0, j].set_title(PATTERN.get(pattern, pattern), fontsize=14)
-            _chart(axs[-1, j], series(pattern), measure, d, legend=j == len(patterns) - 1)
-        limits = [ax.get_ylim() for ax in axs[-1]]
-        for ax in axs[-1]:                                     # one y range for the row
+    top = int(networks and d == 2 and any(os.path.exists(rs[0]["network"]) for rs in found.values()))
+    n_rows, n_cols = len(values[row]), len(values[col])
+    fig, axs = plt.subplots(top + n_rows, n_cols, figsize=(4.6 * n_cols, 4.2 * (top + n_rows)), squeeze=False,
+                            layout="constrained")
+    legend = True
+    for j, cv in enumerate(values[col]):
+        if top:                                                # edge widths follow the weight of a weight column
+            first = next(rs for key, rs in found.items() if key[col] == cv)
+            _network(axs[0, j], first[0]["network"], "0.25", PARTS[col] == "weight")
+            axs[0, j].set_title(_name(PARTS[col], cv), fontsize=14)
+        for i, rv in enumerate(values[row]):
+            ax = axs[top + i, j]
+            series = [(rs, color[key[c]], _name(compare, key[c])) for key, rs in found.items()
+                      if key[col] == cv and key[row] == rv]
+            if not series:                                     # a combination that was not run
+                ax.set_visible(False)
+                continue
+            _chart(ax, series, measure, d, legend)
+            legend = False
+            title = [_name(PARTS[col], cv)] * (not top) + [_name(PARTS[row], rv, panel=True)] * (n_rows > 1)
+            ax.set_title(", ".join(title), fontsize=14)
+    for charts in axs[top:]:                                   # one y range for each row of charts
+        limits = [ax.get_ylim() for ax in charts if ax.get_visible()]
+        for ax in charts:
             ax.set_ylim(min(lo for lo, _ in limits), max(hi for _, hi in limits))
-            ax.tick_params(labelleft=ax is axs[-1, 0])
-        axs[-1, 0].set_ylabel(_labels(measure, d)[1])
-    else:
-        shown = [kind for kind in kinds if kind[0] == kinds[0][0]] if drawn else []
-        fig, axs = plt.subplots(len(patterns), len(shown) + 1, squeeze=False, layout="constrained",
-                                figsize=(3.6 * len(shown) + 5.4, 3.9 * len(patterns)),
-                                width_ratios=[1] * len(shown) + [1.5])
-        for i, pattern in enumerate(patterns):
-            for j, kind in enumerate(shown):
-                if (pattern, *kind) in network:
-                    _network(axs[i, j], network[(pattern, *kind)], color[kind], True)
-                axs[i, j].set_title(label[kind], color=color[kind], fontsize=14)
-            _chart(axs[i, -1], series(pattern), measure, d)
-            axs[i, -1].set_ylabel(_labels(measure, d)[1])
-            axs[i, -1].set_title(PATTERN.get(pattern, pattern), fontsize=14)
+            ax.tick_params(labelleft=ax is charts[0])
+        charts[0].set_ylabel(_labels(measure, d)[1])
     return fig
 
 
 def main(argv) -> int:
     p = argparse.ArgumentParser(prog="wndfc plot", description="Plot the results under a directory.",
+                                usage="wndfc plot DIR [--compare weight pattern network] [--no-networks]",
                                 epilog=__doc__.split("\n\n", 1)[1], formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("directory", help="a directory written by wndfc run, or by wndfc --out-root")
-    p.add_argument("--by", choices=["pattern", "weight"], default="pattern")
+    p.add_argument("--compare", nargs="+", choices=["weight", "pattern", "network"], default=["weight"],
+                   help="what shares a chart")
     p.add_argument("--no-networks", action="store_true", help="the charts alone")
     a = p.parse_args(argv)
     try:
@@ -219,10 +229,10 @@ def main(argv) -> int:
     except ImportError as exc:
         raise CLIError('ERROR: wndfc plot needs matplotlib: pip install "wndfc[plot]"') from exc
     saved = 0
-    for measure in NEEDS:
-        fig = figure(a.directory, measure, a.by, not a.no_networks)
+    for measure, compare in ((m, c) for m in NEEDS for c in dict.fromkeys(a.compare)):
+        fig = figure(a.directory, measure, compare, not a.no_networks)
         if fig is not None:
-            out = os.path.join(a.directory, f"{measure}_by_{a.by}.png")
+            out = os.path.join(a.directory, f"{measure}_compare_{compare}.png")
             fig.savefig(out, dpi=180, facecolor="white")
             print(f"saved: {out}")
             saved += 1

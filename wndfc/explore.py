@@ -13,10 +13,14 @@ from .__main__ import CLIError
 from .weight_names import SCHEME
 
 NETWORKS = {"D": "Delaunay", "V": "Voronoi", "G": "Gabriel", "C": "Centroidal"}
-WEIGHTS = {"theta": "edge length to a power", "V": "vertex Voronoi", "T": "midpoint Voronoi",
-           "D": "dual diamond", "D2": "moment matched"}
+WEIGHTS = {"theta": "Edge Power-law", "V": "Vertex-Voronoi", "T": "Midpoint-Voronoi",
+           "D": "Network-Geometry", "D2": "Moment-Matched"}
 MEASUREMENTS = {"spectral": "spectral density", "variance": "variance in windows of radius R",
                 "autocovariance": "autocovariance (2D)"}
+COMPARE = {"weight": "one curve per weight; a chart per point pattern and network",
+           "pattern": "one curve per point pattern; a chart per weight and network",
+           "network": "one curve per network; a chart per point pattern and weight",
+           "none": "no figure"}
 TOKEN = {symbol: token for token, symbol in SCHEME.items()}
 
 
@@ -46,7 +50,7 @@ def choose(title: str, options: dict, default: str) -> list:
 
 
 def questions():
-    """Ask for an experiment: ``(experiment, output directory, figure layout, draw networks)``."""
+    """Ask for an experiment: ``(experiment, output directory, comparisons to draw, draw networks)``."""
     print(f"wndfc {__version__}: interactive exploration.  Enter accepts the value in brackets.")
     dim = ask("Dimension", 2, int, lambda d: d in (2, 3))
     patterns = [("Poisson", ["poi"]), ("Uniformly randomized lattice (URL)", ["url"]),
@@ -86,12 +90,10 @@ def questions():
     measures = {m: text for m, text in MEASUREMENTS.items() if dim == 2 or m != "autocovariance"}
     exp["measurements"] = choose("5. Measurements", measures, "spectral")
 
-    print("\n6. Output")
     def yes(text):
         return ask(f"{text} (y/n)", "y", str.lower, lambda a: a in ("y", "n")) == "y"
-    by = ask("Figure: by pattern, by weight, or none", "pattern", str.lower,
-             lambda b: b in ("pattern", "weight", "none"))
-    networks = dim == 2 and by != "none" and yes("Draw the networks")
+    compare = [c for c in choose("6. Output: curves on the same chart", COMPARE, "weight") if c != "none"]
+    networks = dim == 2 and bool(compare) and yes("Draw the networks")
     n = 1
     while os.path.exists(os.path.join("outputs", f"exploration_{n:03d}")):
         n += 1
@@ -100,7 +102,7 @@ def questions():
     print(f"\n   {experiment.summary(exp)}")
     if not yes("Proceed"):
         return None
-    return exp, out, by, networks
+    return exp, out, compare, networks
 
 
 def main(argv) -> int:
@@ -115,9 +117,9 @@ def main(argv) -> int:
                        "experiment file and use wndfc run (wndfc run --help)") from exc
     if answers is None:
         return 0
-    exp, out, by, networks = answers
+    exp, out, compare, networks = answers
     status = experiment.run(exp, out)
-    if status or by == "none":
+    if status or not compare:
         return status
     from . import plotting
-    return plotting.main([out, "--by", by, *([] if networks else ["--no-networks"])])
+    return plotting.main([out, "--compare", *compare, *([] if networks else ["--no-networks"])])
