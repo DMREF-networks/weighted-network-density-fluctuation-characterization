@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from . import progress
 from .generators import hip_2d, hip_m_for_target_n, poisson_2d, poisson_3d, url_2d, url_3d
 from .io import save_result
 from .loaders import load_edges, load_lattice, load_packing, load_points_2d, load_points_3d
@@ -134,6 +135,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="write <root>/<T>_<ctype>_<weight>/<same>_seed<S>.npz")
     p.add_argument("--save-weights", action="store_true", default=False)
     p.add_argument("--save-edge-data", action="store_true", default=False)
+    p.add_argument("--no-progress", action="store_true", default=False,
+                   help="no progress bar (one is drawn on the error stream when that is a terminal)")
     p.source_group = src
     return p
 
@@ -241,6 +244,7 @@ def main(argv=None) -> int:
 
 
 def _run(args, source, build, after_chi, after_save) -> int:
+    progress.enabled = sys.stderr.isatty() and not args.no_progress
     if args.chi_backend == "cupy":
         from .spectral_gpu import _import_cupy
         try:
