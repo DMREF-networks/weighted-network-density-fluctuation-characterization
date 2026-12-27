@@ -179,7 +179,8 @@ def test_mistakes_are_one_line(tmp_path, capsys):
     bad.write_text('{"patterns": ["glass"]}')
     for argv, text in ((["run", str(tmp_path / "missing.json")], "missing.json"),
                        (["run", str(bad)], "'glass' is not one of"),
-                       (["plot", str(tmp_path)], "no result files under")):
+                       (["plot", str(tmp_path)], "no result files under"
+                       if importlib.util.find_spec("matplotlib") else "needs matplotlib")):
         assert cli.main(argv) == 2
         err = capsys.readouterr().err
         assert text in err and err.startswith("ERROR:") and err.count("\n") == 1
