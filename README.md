@@ -287,6 +287,7 @@ Exit codes: `0` success, `2` invalid arguments, `3` tiling/structural check fail
 | `--out PATH` | `chi_<ntype>_<weight>_seed<S>.npz` | Output result `.npz` path (overrides `--out-root`). |
 | `--out-root DIR` | — | Write to `DIR/<tag>/<tag>_seed<S>.npz`, `<tag>` = `<ntype>_<gen>_<weight>[_th<theta>]` (`wndfc.dir_tag`; the layout `figures/` uses). |
 | `--save-weights`, `--save-edge-data` | `False` | Include `w`/`ell` or full edge/cell arrays in result `.npz`. |
+| `--no-progress` | `False` | No progress bar (one is drawn on the error stream when that is a terminal). |
 
 ---
 
