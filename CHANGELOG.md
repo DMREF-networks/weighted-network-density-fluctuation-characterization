@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-A progress bar on the command line. Results are unchanged.
+A progress bar on the command line, and clearer handling of input files and
+mistakes. Results are unchanged.
 
 ### Added
 
@@ -11,12 +12,29 @@ A progress bar on the command line. Results are unchanged.
   estimate of the time left. It is drawn on the error stream, only when that
   is a terminal, and erased when the stage ends. `--no-progress` turns it
   off. In Python, `wndfc.progress.enabled = True` turns it on.
+- `wndfc --version`.
+- Comma-separated point files are read (only whitespace-separated ones were,
+  whatever the README said). One header row is skipped, with a warning.
 
 ### Changed
 
 - `compute_sigma2` and `compute_sigma2_3d` evaluate the windows in 20 slices
   instead of one call, so that the bar can move. The values are the same bit
   for bit.
+- `--load-file` needs the box: `-L`, or `--lattice-file`. Without it the box
+  side used to be the largest coordinate rounded up, which is silently wrong
+  for points that do not start at the origin. Points that span more than a
+  square box are refused. `load_points_2d` and `load_points_3d` still guess
+  when `box_size` is not given, and now warn.
+- A row of a point file that cannot be read, a missing file and a mistyped
+  `--weight` each end in one line (the file and line, or the valid names),
+  not a traceback.
+- The diagnostics of the network builders are warnings (they were printed),
+  so `warnings.filterwarnings` silences them. The command line prints each
+  as one `WARN:` line on the error stream. The two notes that every 3D run
+  with the D weight printed are gone.
+- Result files record the package version in `code_version` (it was
+  `"release"`).
 
 ## 4.7.0
 
