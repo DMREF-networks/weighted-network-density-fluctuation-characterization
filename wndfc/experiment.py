@@ -4,7 +4,8 @@ command line, so each result is the file ``wndfc --poisson ...`` writes.
 The file is a JSON object; a missing key takes its default (``wndfc run --help`` lists them):
 
   dim            2 or 3
-  patterns       poi, url, hip (2D)
+  patterns       poi, url, hip (2D), load (the points of ``file``: one realisation)
+  file, box      for load: a point file (text, CSV or .npy) and the side of its box
   n_side         n_side^dim points in a box of side n_side (unit number density);
                  50 in 2D, 12 in 3D
   url_a          displacement amplitude of url
@@ -13,7 +14,7 @@ The file is a JSON object; a missing key takes its default (``wndfc run --help``
   theta          exponent of length_power
   ensemble       realisations per pattern; realisation i uses seed + i
   seed
-  kmax           largest wavenumber; 30 in 2D, 10 in 3D
+  kmax           largest wavenumber, in units of 1 / point spacing; 30 in 2D, 10 in 3D
   measurements   spectral (always computed), variance, autocovariance (2D)
   r_max          largest distance of the autocovariance, in point spacings (at most n_side / 4)
 
@@ -28,18 +29,20 @@ import itertools
 import json
 import os
 import textwrap
+import warnings
 
 import numpy as np
 
 from . import __main__ as cli
 from . import __version__
+from .loaders import _read_points
 from .weight_names import resolve_weight
 
 DEFAULTS = {"dim": 2, "patterns": ["poi", "url"], "n_side": 50, "url_a": 1.0, "networks": ["D"],
             "weights": ["length_power", "dual_diamond_planar"], "theta": 1.0, "ensemble": 3,
-            "seed": 1, "kmax": 30.0, "measurements": ["spectral"], "r_max": 4.0}
+            "seed": 1, "kmax": 30.0, "measurements": ["spectral"], "r_max": 4.0, "file": "", "box": 0.0}
 DEFAULTS_3D = {"n_side": 12, "kmax": 10.0}                 # the cost grows as n_side^6 and kmax^3 there
-CHOICES = {"patterns": ("poi", "url", "hip"), "networks": ("D", "V", "G", "C"),
+CHOICES = {"patterns": ("poi", "url", "hip", "load"), "networks": ("D", "V", "G", "C"),
            "measurements": ("spectral", "variance", "autocovariance")}
 
 
@@ -50,6 +53,14 @@ def pair_problem(dim: int, network: str, weight: str):
     if weight == "dual_diamond_planar" and (dim, network) == (3, "G"):
         return "weight dual_diamond_planar is undefined on the 3D G network"
     return None
+
+
+def _spacing(exp: dict) -> float:
+    """The mean point spacing of the loaded file (the generated patterns have spacing 1)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")                        # each calculation reports the file's warnings
+        n_points = len(_read_points(exp["file"], exp["dim"]))
+    return float(exp["box"]) / n_points ** (1.0 / exp["dim"])
 
 
 def load(source) -> dict:
@@ -65,8 +76,9 @@ def load(source) -> dict:
     exp = {**DEFAULTS, **{k: v for k, v in given.items() if k != "wndfc"}}
     if exp["dim"] == 3:
         exp.update({k: v for k, v in DEFAULTS_3D.items() if k not in given})
-    bad = [f"{k}: expected a {'list' if isinstance(v, list) else 'number'}" for k, v in DEFAULTS.items()
-           if not isinstance(exp[k], list if isinstance(v, list) else (int, float))]
+    kinds = {list: (list, "list"), str: (str, "file name")}
+    bad = [f"{k}: expected a {name}" for k, v in DEFAULTS.items()
+           for kind, name in [kinds.get(type(v), ((int, float), "number"))] if not isinstance(exp[k], kind)]
     if bad:                                                    # the checks below need the right types
         raise cli.CLIError("ERROR: experiment: " + "; ".join(bad))
     bad = [f"unknown key {k!r}" for k in exp if k not in DEFAULTS]
@@ -85,6 +97,14 @@ def load(source) -> dict:
     bad += [f"{name} is 2D only" for key, name in (("patterns", "hip"), ("measurements", "autocovariance"))
             if dim == 3 and name in exp[key]]
     bad += filter(None, (pair_problem(dim, t, w) for t, w in itertools.product(exp["networks"], exp["weights"])))
+    if "load" in exp["patterns"] and not (exp["file"] and exp["box"] > 0):
+        bad.append("load needs file (a point file) and box (the side of its box)")
+    elif "load" in exp["patterns"] and not bad:
+        exp["file"] = os.path.abspath(exp["file"])
+        try:
+            _spacing(exp)
+        except (OSError, ValueError) as exc:
+            bad.append(f"file: {exc}")
     if bad:
         raise cli.CLIError("ERROR: experiment: " + "; ".join(bad))
     return exp
@@ -94,14 +114,20 @@ def calculations(exp: dict) -> list:
     """The command-line arguments of each calculation: pattern x network x weight x seed."""
     dim, n = exp["dim"], int(exp["n_side"])
     source = {"poi": ["--poisson", str(n ** dim)], "hip": ["--hip", str(n ** dim)],
-              "url": ["--url", str(n), "--url-a", str(exp["url_a"])]}
-    extra = ["--with-direct-sigma2"] if "variance" in exp["measurements"] else []
-    if "autocovariance" in exp["measurements"]:
-        extra += ["--save-h-ell", "--h-ell-r-max", str(min(float(exp["r_max"]), n / 4))]
-    return [[*source[p], "-L", str(n), "--dim", str(dim), "--ntype", t, "--weight", w,
-             "--theta", str(exp["theta"]), "--kmax", str(exp["kmax"]), "--seed", str(exp["seed"] + i), *extra]
-            for p, t, w in itertools.product(exp["patterns"], exp["networks"], exp["weights"])
-            for i in range(int(exp["ensemble"]))]
+              "url": ["--url", str(n), "--url-a", str(exp["url_a"])], "load": ["--load-file", exp["file"]]}
+    form = {p: (n, 1.0, int(exp["ensemble"])) for p in source}        # box side, point spacing, realisations
+    if "load" in exp["patterns"]:
+        form["load"] = (exp["box"], _spacing(exp), 1)
+    out = []
+    for p, t, w in itertools.product(exp["patterns"], exp["networks"], exp["weights"]):
+        side, spacing, seeds = form[p]
+        extra = ["--with-direct-sigma2"] if "variance" in exp["measurements"] else []
+        if "autocovariance" in exp["measurements"]:
+            extra += ["--save-h-ell", "--h-ell-r-max", str(min(exp["r_max"] * spacing, side / 4))]
+        out += [[*source[p], "-L", str(side), "--dim", str(dim), "--ntype", t, "--weight", w,
+                 "--theta", str(exp["theta"]), "--kmax", str(exp["kmax"] / spacing),
+                 "--seed", str(exp["seed"] + i), *extra] for i in range(seeds)]
+    return out
 
 
 def _save_network(args, state):
@@ -114,7 +140,10 @@ def _save_network(args, state):
 
 def summary(exp: dict) -> str:
     sizes = " x ".join(f"{len(exp[key])} {key}" for key in ("patterns", "networks", "weights"))
-    return f"{len(calculations(exp))} calculations: {sizes} x {exp['ensemble']} seeds"
+    seeds = f"{exp['ensemble']} seeds" + (" (the file once)" if "load" in exp["patterns"] else "")
+    if exp["patterns"] == ["load"]:
+        seeds = "1 realisation"
+    return f"{len(calculations(exp))} calculations: {sizes} x {seeds}"
 
 
 def run(exp: dict, out: str) -> int:

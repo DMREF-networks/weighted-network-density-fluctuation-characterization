@@ -50,7 +50,8 @@ def questions():
     print(f"wndfc {__version__}: interactive exploration.  Enter accepts the value in brackets.")
     dim = ask("Dimension", 2, int, lambda d: d in (2, 3))
     patterns = [("Poisson", ["poi"]), ("Uniformly randomized lattice (URL)", ["url"]),
-                ("Hyperplane intersection process (HIP)", ["hip"]), ("Poisson and URL, compared", ["poi", "url"])]
+                ("Hyperplane intersection process (HIP)", ["hip"]),
+                ("Load coordinates from a file", ["load"]), ("Poisson and URL, compared", ["poi", "url"])]
     if dim == 3:
         del patterns[2]
     print("\n1. Point pattern")
@@ -61,12 +62,17 @@ def questions():
 
     print("\n2. Configuration")
     default = {**experiment.DEFAULTS, **(experiment.DEFAULTS_3D if dim == 3 else {})}
-    exp["n_side"] = ask("Points per side", default["n_side"], int, lambda n: n >= 2)
-    if "url" in exp["patterns"]:
-        exp["url_a"] = ask("URL displacement a", default["url_a"], float, lambda a: a >= 0)
-    exp["ensemble"] = ask("Realisations per pattern", default["ensemble"], int, lambda n: n >= 1)
-    exp["seed"] = ask("First random seed", default["seed"], int)
-    exp["kmax"] = ask("Largest wavenumber kmax", default["kmax"], float, lambda k: k > 0)
+    if exp["patterns"] == ["load"]:
+        exp["file"] = ask("Point file (text, CSV or .npy)", "", str, os.path.isfile)
+        exp["box"] = ask("Side of its box", "", float, lambda side: side > 0)
+    else:
+        exp["n_side"] = ask("Points per side", default["n_side"], int, lambda n: n >= 2)
+        if "url" in exp["patterns"]:
+            exp["url_a"] = ask("URL displacement a", default["url_a"], float, lambda a: a >= 0)
+        exp["ensemble"] = ask("Realisations per pattern", default["ensemble"], int, lambda n: n >= 1)
+        exp["seed"] = ask("First random seed", default["seed"], int)
+    exp["kmax"] = ask("Largest wavenumber kmax, in units of 1 / point spacing", default["kmax"], float,
+                      lambda k: k > 0)
 
     exp["networks"] = choose("3. Networks", NETWORKS, "D")
     fits = {w: text for w, text in WEIGHTS.items()
