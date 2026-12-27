@@ -13,7 +13,8 @@ clearer handling of input files and mistakes. Results are unchanged.
   is a terminal, and erased when the stage ends. `--no-progress` turns it
   off. In Python, `wndfc.progress.enabled = True` turns it on.
 - `wndfc run FILE [DIR]` runs every calculation of an experiment file (JSON:
-  point patterns, networks, weights, number of realisations, measurements).
+  point patterns or a point file, networks, weights, number of realisations,
+  measurements).
   Each calculation is the ordinary command, so the result files are the ones
   that command writes, in the `--out-root` layout.
 - `wndfc plot DIR` draws the results under such a directory, or under any
