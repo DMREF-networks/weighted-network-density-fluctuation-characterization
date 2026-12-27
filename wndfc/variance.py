@@ -15,6 +15,7 @@ from numba import njit, prange
 
 from .network import Network2D
 from .pbc import Cell, sample_uniform
+from .progress import track
 
 
 @dataclass
@@ -170,6 +171,17 @@ def _accumulate_window_sums_2d_cell(windows: np.ndarray,
     return out
 
 
+def _window_sums(kernel, windows, R_grid, *args):
+    """``kernel(windows, R_grid, *args)`` over consecutive slices of the windows, so that a
+    progress bar can be drawn between them.  Each window fills its own row, so the table is
+    the one a single call returns."""
+    out = np.empty((windows.shape[0], R_grid.shape[0]))
+    step = max(1, -(-windows.shape[0] // 20))
+    for s in track(range(0, windows.shape[0], step), label="sigma2"):
+        out[s:s + step] = kernel(windows[s:s + step], R_grid, *args)
+    return out
+
+
 def compute_sigma2(net: Network2D,
                    weights: np.ndarray,
                    R_grid: Optional[np.ndarray] = None,
@@ -216,13 +228,13 @@ def compute_sigma2(net: Network2D,
     weights = np.ascontiguousarray(weights, dtype=np.float64)
 
     if general:
-        window_sums = _accumulate_window_sums_2d_cell(
-            np.ascontiguousarray(windows, dtype=np.float64),
+        window_sums = _window_sums(
+            _accumulate_window_sums_2d_cell, np.ascontiguousarray(windows, dtype=np.float64),
             R_grid, edges_v1, deltas, weights,
             np.ascontiguousarray(cell.A), np.ascontiguousarray(cell.Ainv))
     else:
-        window_sums = _accumulate_window_sums_2d(
-            np.ascontiguousarray(windows, dtype=np.float64),
+        window_sums = _window_sums(
+            _accumulate_window_sums_2d, np.ascontiguousarray(windows, dtype=np.float64),
             R_grid, edges_v1, deltas, weights, L)
 
     sigma2 = window_sums.var(axis=0)

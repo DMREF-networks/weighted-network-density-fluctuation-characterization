@@ -12,6 +12,7 @@ import numpy as np
 from numba import njit, prange
 
 from .network_3d import Network3D
+from .variance import _window_sums
 
 
 @dataclass
@@ -143,8 +144,8 @@ def compute_sigma2_3d(net: Network3D,
     edges_v1 = np.ascontiguousarray(net.edges_v1, dtype=np.float64)
     weights = np.ascontiguousarray(weights, dtype=np.float64)
 
-    window_sums = _accumulate_window_sums_3d(
-        np.ascontiguousarray(windows, dtype=np.float64),
+    window_sums = _window_sums(
+        _accumulate_window_sums_3d, np.ascontiguousarray(windows, dtype=np.float64),
         R_grid, edges_v1, deltas, weights, L)
 
     sigma2 = window_sums.var(axis=0)
