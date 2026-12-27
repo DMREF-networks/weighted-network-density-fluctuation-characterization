@@ -58,6 +58,7 @@ from scipy.special import j0
 from .network import Network2D
 from .pbc import (Cell, min_image_delta, nominal_side, periodic_pairs, safe_radius,
                   wrap_to_box)
+from .progress import track
 
 _DEFAULT_N_BINS = 200
 _DEFAULT_N_SAMPLES = 256
@@ -259,7 +260,7 @@ def sample_pair_deposits(net: Network2D, w_eff: Optional[np.ndarray] = None, *,
 
     # distinct: independent (s, t) per pair, both orderings
     ell, hat_d, mid, pairs, cutoff, capped = _pair_geometry(net, r_max)
-    for b0 in range(0, len(pairs), rows):
+    for b0 in track(range(0, len(pairs), rows), label="h_ell"):
         i, j = pairs[b0:b0 + rows, 0], pairs[b0:b0 + rows, 1]
         d0_sq, a_i, a_j, B = _pair_coefficients(i, j, ell, hat_d, mid, L)
         acc_d.add(_pair_distances(rng, i, j, ell, d0_sq, a_i, a_j, B, n_samples),
