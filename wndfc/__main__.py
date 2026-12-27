@@ -26,7 +26,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from . import progress
+from . import __version__, progress
 from .generators import hip_2d, hip_m_for_target_n, poisson_2d, poisson_3d, url_2d, url_3d
 from .io import save_result
 from .loaders import load_edges, load_lattice, load_packing, load_points_2d, load_points_3d
@@ -37,7 +37,7 @@ from .spectral import compute_chi_ell
 from .spectral_3d import compute_chi_ell_3d
 from .weight_names import SCHEME, WEIGHTS, dir_tag, resolve_weight
 
-CODE_VERSION = "release"
+CODE_VERSION = __version__                 # recorded in every result file
 
 
 class CLIError(Exception):
@@ -71,6 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     of point sources (``--load-file``, ``--load-packing``, ``--poisson``, ``--url``, ``--hip``)."""
     p = argparse.ArgumentParser(prog="wndfc",
                                 description="Weighted-network spectral density chi(k), 2D or 3D, periodic.")
+    p.add_argument("--version", action="version", version=f"wndfc {__version__}")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--load-file", type=str, default=None, help="point file (whitespace/CSV or .npy)")
     src.add_argument("--load-packing", type=str, default=None, metavar="DIR",
