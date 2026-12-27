@@ -9,6 +9,22 @@ files only, and matplotlib is imported here and nowhere else in the package.
 One image per measurement found in the files (spectral, variance, autocovariance), written
 to ``DIR/<measurement>_by_<layout>.png``.  A band of one standard error is drawn from three
 seeds on.  Network panels need the ``networks/`` files that ``wndfc run`` writes (2D).
+
+In the variance image, markers (direct) are sampled windows and lines (spectral)
+are the integral of the binned spectrum. Lines from the spectral approach can
+sit below the sampled markers, depending on two settings:
+
+  kmax       Modes above kmax are missing from the surface term of the variance
+             (the part that grows like the window's boundary). A hyperuniform
+             network has only that term, so its line is lower by a constant
+             fraction at every R; otherwise the gap is largest at the smallest R
+             and fades as R grows. Raise kmax to close the gap.
+  box size   The volume term (the part that grows like the window's area or
+             volume) comes from the few lowest modes, which the binned spectrum
+             resolves poorly. A non-hyperuniform network's line therefore falls
+             away as R approaches a quarter of the box; a larger box closes the
+             gap at a given R. Hyperuniform networks have no volume term and are
+             not affected.
 """
 from __future__ import annotations
 
