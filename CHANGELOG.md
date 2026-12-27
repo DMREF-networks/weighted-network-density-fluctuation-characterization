@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 4.7.0
 
 Python 3.14 and 3.15. Results are unchanged, except in the last digit where
 NumPy's own routines differ between its versions.

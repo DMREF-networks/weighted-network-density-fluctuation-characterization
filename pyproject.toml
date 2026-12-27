@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wndfc"
-version = "4.6.0"
+version = "4.7.0"
 description = "Spectral density and edge-length variance of weighted periodic tessellation networks (2D/3D)"
 readme = "README.md"
 # wndfc is MIT; the vendored voro++ sources (wndfc/c_voro), compiled into the extension, are BSD-3-Clause-LBNL
