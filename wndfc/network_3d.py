@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+import warnings
 from dataclasses import dataclass
 from typing import Iterator, List, Optional, Tuple
 
@@ -260,8 +261,8 @@ def compute_cells_3d(points: np.ndarray, L: float, *,
                               face_nbr=fnbr.astype(np.int64, copy=False),
                               fv_ptr=fvptr, fv=fv, backend="stream")
         else:
-            print(f"    [wndfc 3D] streamed primary pass incomplete "
-                  f"(n_done={n_done}/{N}); using pyvoro")
+            warnings.warn(f"[wndfc 3D] streamed primary pass incomplete "
+                          f"(n_done={n_done}/{N}); using pyvoro")
     if out is None:
         out = _cells_from_pyvoro(_voropp_compute_3d(pts, L))
     if not keep_verts:
