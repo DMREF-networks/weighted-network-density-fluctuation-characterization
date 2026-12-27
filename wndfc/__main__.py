@@ -17,6 +17,7 @@ The command line is three public pieces, so another program can extend it:
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 import time
@@ -79,7 +80,9 @@ def build_parser() -> argparse.ArgumentParser:
     """wndfc's argument parser.  ``parser.source_group`` is the mutually exclusive group
     of point sources (``--load-file``, ``--load-packing``, ``--poisson``, ``--url``, ``--hip``)."""
     p = argparse.ArgumentParser(prog="wndfc",
-                                description="Weighted-network spectral density chi(k), 2D or 3D, periodic.")
+                                description="Weighted-network spectral density chi(k), 2D or 3D, periodic.",
+                                epilog="Sets of runs and their figures: wndfc explore (asks), wndfc run --help, "
+                                       "wndfc plot --help.")
     p.add_argument("--version", action="version", version=f"wndfc {__version__}")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--load-file", type=str, default=None, help="point file (whitespace/CSV or .npy)")
@@ -259,7 +262,17 @@ def run(args, *, source=None, build=None, after_chi=None, after_save=None) -> in
             return exc.code
 
 
+COMMANDS = {"explore": "explore", "run": "experiment", "plot": "plotting"}   # first argument -> its module
+
+
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in COMMANDS:
+        try:
+            return importlib.import_module(f".{COMMANDS[argv[0]]}", __package__).main(argv[1:])
+        except CLIError as exc:
+            print(exc.message, file=sys.stderr)
+            return exc.code
     return run(_parse_args(argv))
 
 
@@ -416,4 +429,5 @@ def _run(args, source, build, after_chi, after_save) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from wndfc.__main__ import main as _main       # python -m wndfc: use the importable copy of this module
+    sys.exit(_main())
