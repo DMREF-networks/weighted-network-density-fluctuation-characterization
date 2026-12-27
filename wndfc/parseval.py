@@ -8,7 +8,14 @@
 bare spectral density the formula carries no further prefactor.  Applied to
 ``chi.chi_self`` / ``chi.chi_distinct`` it gives the self / distinct parts of
 sigma^2 termwise.  The radial integral uses the shell-mean k grid of ``chi``
-and the trapezoid rule; kmax truncation is the only approximation.
+and the trapezoid rule, from the first shell to kmax.  Two approximations:
+
+  - the part above kmax is missing, about 2 lambda <w^2 ell> R / kmax^2 in 2D:
+    a constant fraction of a hyperuniform variance, largest at small R otherwise;
+  - the few modes of the lowest shells are treated as a smooth curve, so for a
+    spectrum that does not vanish at small k the result falls below the exact
+    sum over modes at large R (a few percent at R = L/18, tens of percent at
+    R = L/4).
 """
 from __future__ import annotations
 
