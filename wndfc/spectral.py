@@ -22,6 +22,7 @@ import numpy as np
 
 from .network import Network2D
 from .pbc import Cell
+from .progress import track
 import math
 from numba import njit, prange
 
@@ -173,7 +174,7 @@ def _mode_intensities(midpoints, half, weights, kvecs, chunk):
     total = np.empty(n_k)
     self_ = np.empty(n_k)
     w2 = weights ** 2
-    for s in range(0, n_k, chunk):
+    for s in track(range(0, n_k, chunk), label="chi"):
         kc = kvecs[s:s + chunk]
         phase = midpoints @ kc.T
         kdotr = half @ kc.T
@@ -302,17 +303,18 @@ def compute_chi_ell(net: Network2D, weights: np.ndarray, *,
                      counts=np.zeros(0, dtype=np.int64))
     if net.n_edges == 0:
         return empty
+    # numba and cupy: the bar counts modes, about pi kmax^2 V / (2 pi)^2 of them
+    tiles = track(_k_tiles(net.cell_like, kmax, rows_per_tile), kmax ** 2 * net.V / (4.0 * np.pi),
+                  "chi", size=lambda tile: tile[1].size)
     if backend == "cupy":
         from .spectral_gpu import _compute_chi_cupy
-        k, chi, chi_self, counts = _compute_chi_cupy(
-            net, weights, _k_tiles(net.cell_like, kmax, rows_per_tile),
-            dk, shell_mode, chunk_size)
+        k, chi, chi_self, counts = _compute_chi_cupy(net, weights, tiles, dk, shell_mode, chunk_size)
         return ChiEll2D(k=k, chi_ell=chi, chi_self=chi_self, counts=counts)
     if backend == "numba":
         half = 0.5 * (net.edges_v2 - net.edges_v1)
         w = np.asarray(weights, dtype=float)
         acc: dict = {}
-        for kv, km in _k_tiles(net.cell_like, kmax, rows_per_tile):
+        for kv, km in tiles:
             total, self_ = _mode_intensities_numba(net.edges_midpoints, half, w, kv)
             _bin_accumulate(acc, km, total, self_, dk, shell_mode)
         k_means, chi, chi_self, counts = _bin_finalize(acc, net.V)

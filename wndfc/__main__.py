@@ -17,18 +17,21 @@ The command line is three public pieces, so another program can extend it:
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 import time
+import warnings
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Optional
 
 import numpy as np
 
+from . import __version__, progress
 from .generators import hip_2d, hip_m_for_target_n, poisson_2d, poisson_3d, url_2d, url_3d
 from .io import save_result
-from .loaders import load_edges, load_lattice, load_packing, load_points_2d, load_points_3d
+from .loaders import _read_points, load_edges, load_lattice, load_packing
 from .pbc import Cell, cell_volume, nominal_side, safe_radius
 from .norms import build_metadata
 from .pipeline import TilingError, build_weighted_network
@@ -36,7 +39,7 @@ from .spectral import compute_chi_ell
 from .spectral_3d import compute_chi_ell_3d
 from .weight_names import SCHEME, WEIGHTS, dir_tag, resolve_weight
 
-CODE_VERSION = "release"
+CODE_VERSION = __version__                 # recorded in every result file
 
 
 class CLIError(Exception):
@@ -65,11 +68,22 @@ class Source:
     network_source: Optional[str] = None
 
 
+def _weight(name: str) -> str:
+    """``resolve_weight`` for the option parser, which prints only an ArgumentTypeError's text."""
+    try:
+        return resolve_weight(name)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     """wndfc's argument parser.  ``parser.source_group`` is the mutually exclusive group
     of point sources (``--load-file``, ``--load-packing``, ``--poisson``, ``--url``, ``--hip``)."""
     p = argparse.ArgumentParser(prog="wndfc",
-                                description="Weighted-network spectral density chi(k), 2D or 3D, periodic.")
+                                description="Weighted-network spectral density chi(k), 2D or 3D, periodic.",
+                                epilog="Sets of runs and their figures: wndfc explore (asks), wndfc run --help, "
+                                       "wndfc plot --help.")
+    p.add_argument("--version", action="version", version=f"wndfc {__version__}")
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--load-file", type=str, default=None, help="point file (whitespace/CSV or .npy)")
     src.add_argument("--load-packing", type=str, default=None, metavar="DIR",
@@ -100,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--c-area-mode", type=str, default="sec_vor", choices=["sec_vor", "triangle"],
                    help="C: per-vertex cell area from a secondary Voronoi (sec_vor) or the Delaunay simplex")
     # weights
-    p.add_argument("--weight", type=resolve_weight, default="length_power", metavar="W",
+    p.add_argument("--weight", type=_weight, default="length_power", metavar="W",
                    help=f"one of {' '.join(WEIGHTS)}, or the paper's symbol V T D D2 (MCV MCT MCD MCD2); "
                         "theta/zeta = length_power")
     p.add_argument("--theta", "--zeta", dest="theta", type=float, default=1.0,
@@ -134,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="write <root>/<T>_<ctype>_<weight>/<same>_seed<S>.npz")
     p.add_argument("--save-weights", action="store_true", default=False)
     p.add_argument("--save-edge-data", action="store_true", default=False)
+    p.add_argument("--no-progress", action="store_true", default=False,
+                   help="no progress bar (one is drawn on the error stream when that is a terminal)")
     p.source_group = src
     return p
 
@@ -155,16 +171,24 @@ def resolve_points(args) -> Source:
         points, L, radii, edges, phi = pk["points"], pk["cell"], pk["radii"], pk["edges"], pk["phi"]
         gen, source = "packing", os.path.abspath(args.load_packing)
     elif args.load_file is not None:
-        loader = load_points_3d if args.dim == 3 else load_points_2d
-        points, detected_L = loader(args.load_file, box_size=args.box_size)
-        L = float(args.box_size) if args.box_size is not None else detected_L
+        if args.lattice_file is not None and args.dim != 2:
+            raise CLIError("ERROR: --lattice-file is 2D only")
+        if args.box_size is None and args.lattice_file is None:
+            raise CLIError("ERROR: --load-file needs the box: -L SIDE, or --lattice-file for a general 2D cell")
+        try:
+            points = _read_points(args.load_file, args.dim)
+            L = load_lattice(args.lattice_file) if args.lattice_file is not None else float(args.box_size)
+            if args.edges_file is not None:
+                edges = load_edges(args.edges_file)
+        except (OSError, ValueError) as exc:
+            raise CLIError(f"ERROR: {exc}") from exc
         gen, source = "load", os.path.abspath(args.load_file)
-        if args.lattice_file is not None:
-            if args.dim != 2:
-                raise CLIError("ERROR: --lattice-file is 2D only")
-            L = load_lattice(args.lattice_file)
-        if args.edges_file is not None:
-            edges = load_edges(args.edges_file)
+        side = L.L if isinstance(L, Cell) and L.is_square else L
+        span = float(np.ptp(points, axis=0).max()) if points.size else 0.0
+        if not isinstance(side, Cell) and span > side * (1.0 + 1e-9):
+            raise CLIError(f"ERROR: the points of {args.load_file} span {span:.6g}, more than the box side "
+                           f"{side:g}: wrapped into the box they would fold onto each other.  Check -L "
+                           "(an unwrapped periodic configuration must be wrapped into [0, L) first)")
     else:
         if args.box_size is None:
             raise CLIError("ERROR: --box-size is required with a generator")
@@ -229,18 +253,31 @@ def run(args, *, source=None, build=None, after_chi=None, after_save=None) -> in
     ``sigma2_R``, ``sigma2_direct``, ``sigma2_spectral``, ``sigma2_meta``, ``h_ell``, ``meta``,
     and for ``after_save`` ``out`` (the NPZ path).  Any stage may raise CLIError.
     """
-    try:
-        return _run(args, source, build, after_chi, after_save)
-    except CLIError as exc:
-        print(exc.message, file=sys.stderr)
-        return exc.code
+    with warnings.catch_warnings():               # the library's warnings as one line each
+        warnings.showwarning = lambda message, *a, **k: print(f"  WARN: {message}", file=sys.stderr)
+        try:
+            return _run(args, source, build, after_chi, after_save)
+        except CLIError as exc:
+            print(exc.message, file=sys.stderr)
+            return exc.code
+
+
+COMMANDS = {"explore": "explore", "run": "experiment", "plot": "plotting"}   # first argument -> its module
 
 
 def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] in COMMANDS:
+        try:
+            return importlib.import_module(f".{COMMANDS[argv[0]]}", __package__).main(argv[1:])
+        except CLIError as exc:
+            print(exc.message, file=sys.stderr)
+            return exc.code
     return run(_parse_args(argv))
 
 
 def _run(args, source, build, after_chi, after_save) -> int:
+    progress.enabled = sys.stderr.isatty() and not args.no_progress
     if args.chi_backend == "cupy":
         from .spectral_gpu import _import_cupy
         try:
@@ -392,4 +429,5 @@ def _run(args, source, build, after_chi, after_save) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from wndfc.__main__ import main as _main       # python -m wndfc: use the importable copy of this module
+    sys.exit(_main())

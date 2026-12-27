@@ -1,5 +1,55 @@
 # Changelog
 
+## 4.8.0
+
+A progress bar on the command line, sets of runs with their figures, and
+clearer handling of input files and mistakes. Results are unchanged.
+
+### Added
+
+- The `wndfc` command draws a progress bar for the spectral density, the
+  direct variance and the pair deposits, with the elapsed time and an
+  estimate of the time left. It is drawn on the error stream, only when that
+  is a terminal, and erased when the stage ends. `--no-progress` turns it
+  off. In Python, `wndfc.progress.enabled = True` turns it on.
+- `wndfc run FILE [DIR]` runs every calculation of an experiment file (JSON:
+  point patterns or a point file, networks, weights, number of realisations,
+  measurements).
+  Each calculation is the ordinary command, so the result files are the ones
+  that command writes, in the `--out-root` layout.
+- `wndfc plot DIR` draws the results under such a directory, or under any
+  `--out-root` directory: means over the seeds on the paper's axes, one image
+  per measurement. `--compare` chooses what shares a chart: the weights, the
+  point patterns or the networks (one or more). It needs matplotlib:
+  `pip install "wndfc[plot]"`.
+- `wndfc explore` asks for the experiment on the terminal, runs it and draws
+  it.
+- `wndfc --version`.
+- Result files store two more moment sums, `sum_w2l4` and `sum_w2l5` (the
+  sums of w^2 ell^4 and w^2 ell^5 over the edges, w the weight per length).
+- Comma-separated point files are read (only whitespace-separated ones were,
+  whatever the README said). One header row is skipped, with a warning.
+
+### Changed
+
+- `compute_sigma2` and `compute_sigma2_3d` evaluate the windows in 20 slices
+  instead of one call, so that the bar can move. The values are the same bit
+  for bit.
+- `--load-file` needs the box: `-L`, or `--lattice-file`. Without it the box
+  side used to be the largest coordinate rounded up, which is silently wrong
+  for points that do not start at the origin. Points that span more than a
+  square box are refused. `load_points_2d` and `load_points_3d` still guess
+  when `box_size` is not given, and now warn.
+- A row of a point file that cannot be read, a missing file and a mistyped
+  `--weight` each end in one line (the file and line, or the valid names),
+  not a traceback.
+- The diagnostics of the network builders are warnings (they were printed),
+  so `warnings.filterwarnings` silences them. The command line prints each
+  as one `WARN:` line on the error stream. The two notes that every 3D run
+  with the D weight printed are gone.
+- Result files record the package version in `code_version` (it was
+  `"release"`).
+
 ## 4.7.0
 
 Python 3.14 and 3.15. Results are unchanged, except in the last digit where

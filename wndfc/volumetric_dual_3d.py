@@ -114,6 +114,10 @@ def volumetric_face_dual(net: Network3D, *,
     apex pair of every sub-tet accumulated onto that edge (D, V, C walks), i.e. the
     unordered centroid fan about the edge that ``wndfc.solid`` builds on.
 
+    ``apex_mode`` and ``face_anchor`` act on V and C only.  On D they change nothing
+    (a simplex's vertex mean is its volume centroid, a triangle's its area centroid);
+    on G they are ignored (the merged cells are gauge-degenerate; dmask walks D tets).
+
     ``g_mode`` selects the G-tess construction (ignored for D/V/C):
       - ``merge`` (default): the tet-union-find merged-cell complex
         (``_volumetric_g_tess``). Tiles ``L^3`` exactly but the merged
@@ -193,20 +197,8 @@ def volumetric_face_dual(net: Network3D, *,
                                 collect_offset=collect_offset,
                                 fan_out=fan_out)
     elif net.ntype == "D":
-        if apex_mode == "volume_com":
-            print("    [volumetric_dual] apex_mode=volume_com is a no-op "
-                  "for D (simplex vertex mean == volume centroid)")
-        if face_anchor == "area_centroid":
-            print("    [volumetric_dual] face_anchor=area_centroid is a "
-                  "no-op for D (triangular faces: centroid == vertex mean)")
         r = _volumetric_delaunay(net, collect_offset=collect_offset, fan_out=fan_out)
     elif net.ntype == "G":
-        if apex_mode == "volume_com":
-            print("    [volumetric_dual] apex_mode=volume_com ignored for "
-                  "G (merge cells are gauge-degenerate; dmask walks D tets)")
-        if face_anchor == "area_centroid":
-            print("    [volumetric_dual] face_anchor=area_centroid ignored "
-                  "for G (gauge-degenerate / D-tet walk)")
         if g_mode == "merge":
             r = _volumetric_g_tess(net)
         elif g_mode == "dmask":

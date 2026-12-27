@@ -1,9 +1,82 @@
 from __future__ import annotations
 
 import os
+import warnings
 from typing import Optional, Tuple
 
 import numpy as np
+
+
+def _read_table(path: str, delimiter: Optional[str] = None) -> np.ndarray:
+    """Rows of numbers from ``.npy`` or a text file (whitespace or comma separated, ``#``
+    comments).  One header row is skipped, with a warning; any other row that cannot be
+    read is a ValueError naming the file and the line."""
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"no such file: {path}")
+    if path.endswith(".npy"):
+        return np.atleast_2d(np.load(path))
+    with open(path, encoding="utf-8-sig") as f:
+        lines = f.read().splitlines()
+
+    def fields(line):
+        return line.split("#")[0].split(delimiter)
+
+    def is_number(x):
+        try:
+            float(x)
+        except ValueError:
+            return False
+        return True
+
+    first = next((i for i, line in enumerate(lines) if line.split("#")[0].strip()), len(lines))
+    if first == len(lines):
+        raise ValueError(f"{path}: no rows of numbers")
+    if delimiter is None and "," in lines[first]:
+        delimiter = ","
+    if not any(is_number(x) for x in fields(lines[first])):
+        warnings.warn(f"{path}: skipped header row {lines[first].strip()!r}")
+        first += 1
+    try:
+        return np.loadtxt(lines[first:], delimiter=delimiter, ndmin=2)
+    except ValueError:
+        n_cols = None
+        for i, line in enumerate(lines[first:], first + 1):
+            row = fields(line)
+            if not "".join(row).strip():
+                continue
+            if not all(is_number(x) for x in row):
+                raise ValueError(f"{path}, line {i}: cannot read {line.strip()!r} as numbers") from None
+            if n_cols not in (None, len(row)):
+                raise ValueError(f"{path}, line {i}: {len(row)} columns where the rows above "
+                                 f"have {n_cols}") from None
+            n_cols = len(row)
+        raise
+
+
+def _read_points(path: str, d: int, delimiter: Optional[str] = None) -> np.ndarray:
+    """(N, d) coordinates from a table with columns ``(x..)``, ``(id, x..)`` or more (then
+    columns 1..d).  With d + 1 columns the first is an id when it holds non-negative
+    integers; otherwise the last is dropped (2D: a z column)."""
+    arr = _read_table(path, delimiter)
+    n_cols = arr.shape[1]
+    if n_cols < d:
+        raise ValueError(f"{path}: {n_cols} columns, need at least {d}")
+    lead = 0 if n_cols == d else 1
+    if n_cols == d + 1:
+        lead = int(np.allclose(arr[:, 0], arr[:, 0].astype(int)) and arr[:, 0].min() >= 0)
+    return np.ascontiguousarray(arr[:, lead:lead + d], dtype=float)
+
+
+def _box_side(path: str, pts: np.ndarray, box_size: Optional[float]) -> float:
+    """``box_size``, or with a warning the largest coordinate rounded up (points outside
+    [0, L) are wrapped into the box by the network builders, so a wrong side folds them)."""
+    if box_size is not None:
+        return float(box_size)
+    L = float(np.ceil(np.max(pts)))
+    if L <= 0:
+        L = float(np.max(pts)) + 1e-12
+    warnings.warn(f"{path}: no box_size given; using L = {L:g}, the largest coordinate rounded up")
+    return L
 
 
 def load_points_2d(path: str,
@@ -12,41 +85,12 @@ def load_points_2d(path: str,
                    delimiter: Optional[str] = None) -> Tuple[np.ndarray, float]:
     """Load a 2D point pattern from a text file (whitespace/comma) or .npy.
 
-    Tries the following column layouts in order:
-      ``(x, y)``, ``(id, x, y)``, ``(x, y, z)`` (drops z).
-
-    The detected box side ``L`` is the supplied ``box_size`` if non-None,
-    else ``ceil(max(coord)) + 1e-12`` (rounds up to nominal integer L).
+    Column layouts: ``(x, y)``, ``(id, x, y)``, ``(x, y, z)`` (drops z).  Returns the
+    points and the box side ``L``: ``box_size``, or a guess from the coordinates
+    (see ``_box_side``) -- pass ``box_size``.
     """
-    if not os.path.exists(path):
-        raise FileNotFoundError(path)
-
-    arr = np.load(path) if path.endswith(".npy") else \
-        np.loadtxt(path, delimiter=delimiter)
-    if arr.ndim == 1:
-        arr = arr.reshape(1, -1)
-    n_cols = arr.shape[1]
-    if n_cols == 2:
-        pts = arr[:, :2]
-    elif n_cols == 3:
-        sample_int = np.allclose(arr[:, 0], arr[:, 0].astype(int))
-        if sample_int and arr[:, 0].min() >= 0:
-            pts = arr[:, 1:3]
-        else:
-            pts = arr[:, :2]
-    elif n_cols >= 4:
-        pts = arr[:, 1:3]
-    else:
-        raise ValueError(f"unsupported column count: {n_cols}")
-
-    pts = np.ascontiguousarray(pts, dtype=float)
-    if box_size is not None:
-        L = float(box_size)
-    else:
-        L = float(np.ceil(np.max(pts)))
-        if L <= 0:
-            L = float(np.max(pts)) + 1e-12
-    return pts, L
+    pts = _read_points(path, 2, delimiter)
+    return pts, _box_side(path, pts, box_size)
 
 
 def load_points_3d(path: str,
@@ -55,38 +99,10 @@ def load_points_3d(path: str,
                    delimiter: Optional[str] = None) -> Tuple[np.ndarray, float]:
     """Load a 3D point pattern from a text file (whitespace/comma) or .npy.
 
-    Tries the following column layouts in order:
-      ``(x, y, z)``, ``(id, x, y, z)``, ``5+ cols`` -> takes columns 1..3.
+    Column layouts: ``(x, y, z)``, ``(id, x, y, z)``, ``5+ cols`` -> takes columns 1..3.
     """
-    if not os.path.exists(path):
-        raise FileNotFoundError(path)
-
-    arr = np.load(path) if path.endswith(".npy") else \
-        np.loadtxt(path, delimiter=delimiter)
-    if arr.ndim == 1:
-        arr = arr.reshape(1, -1)
-    n_cols = arr.shape[1]
-    if n_cols == 3:
-        pts = arr[:, :3]
-    elif n_cols == 4:
-        sample_int = np.allclose(arr[:, 0], arr[:, 0].astype(int))
-        if sample_int and arr[:, 0].min() >= 0:
-            pts = arr[:, 1:4]
-        else:
-            pts = arr[:, :3]
-    elif n_cols >= 5:
-        pts = arr[:, 1:4]
-    else:
-        raise ValueError(f"unsupported column count: {n_cols}")
-
-    pts = np.ascontiguousarray(pts, dtype=float)
-    if box_size is not None:
-        L = float(box_size)
-    else:
-        L = float(np.ceil(np.max(pts)))
-        if L <= 0:
-            L = float(np.max(pts)) + 1e-12
-    return pts, L
+    pts = _read_points(path, 3, delimiter)
+    return pts, _box_side(path, pts, box_size)
 
 
 # --- General cells, radii, edge lists, packing directories ------------------

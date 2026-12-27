@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import warnings
 from dataclasses import dataclass
 from typing import Tuple
 
@@ -617,15 +618,15 @@ def _build_D(points: np.ndarray, L: float) -> Network2D:
                 / np.maximum(t_len * lengths, 1e-300)
             frac_bad = float(np.mean((cosang > 1e-6) & ok_len))
             if frac_bad > 1e-3:
-                print(f"    [wndfc D stream] WARNING: {frac_bad:.1%} "
-                      "of streamed Voronoi ridges are NOT perpendicular to "
-                      "their generator bonds -- stale streaming .so with "
-                      "storage-order vertex pairs. edges_dual_length / "
-                      "edges_dual_v1/v2 (dual_area, dual_diamond_tiled, "
-                      "cell_area_per_gen, kite diagnostics) are UNRELIABLE "
-                      "on this build. Rebuild the streaming extension "
-                      "(wndfc/streaming/setup.py build_ext --inplace) "
-                      "or set WNDFC_NO_STREAM=1.")
+                warnings.warn(f"[wndfc D stream] {frac_bad:.1%} "
+                              "of streamed Voronoi ridges are NOT perpendicular to "
+                              "their generator bonds -- stale streaming .so with "
+                              "storage-order vertex pairs. edges_dual_length / "
+                              "edges_dual_v1/v2 (dual_area, dual_diamond_tiled, "
+                              "cell_area_per_gen, kite diagnostics) are UNRELIABLE "
+                              "on this build. Rebuild the streaming extension "
+                              "(wndfc/streaming/setup.py build_ext --inplace) "
+                              "or set WNDFC_NO_STREAM=1.")
     return Network2D(L=L, ntype="D", points=points,
                      edges_v1=p_left.copy(), edges_v2=v2,
                      edges_lengths=lengths,
@@ -1041,8 +1042,8 @@ def _build_C(points: np.ndarray, L: float,
             else:
                 edges_dual_length[ei] = d
         if n_missing:
-            print(f"    [wndfc C dual] {n_missing}/{n_edges} C-edges had "
-                  f"no centroid-Voronoi face (dual=0 for those)")
+            warnings.warn(f"[wndfc C dual] {n_missing}/{n_edges} C-edges had "
+                          f"no centroid-Voronoi face (dual=0 for those)")
 
     net = Network2D(L=L, ntype="C", points=centroids,
                     edges_v1=p_left.copy(), edges_v2=v2,
