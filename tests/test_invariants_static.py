@@ -114,6 +114,9 @@ def test_theta_family_is_ell_power(nets2d, theta):
     assert abs(sums["sum_wl"] / (L2 * L2) - float(np.sum(w_eff)) / (L2 * L2)) < 1e-15
     # per-length w = ell^(theta-1): <w^2 ell> = <ell^(2 theta - 1)>
     assert np.isclose(sums["sum_w2l"], float(np.sum(net.edges_lengths ** (2 * theta - 1))), rtol=1e-12)
+    for n in (2, 3, 4, 5):                                   # <w^2 ell^n> = <ell^(2 theta - 2 + n)>
+        assert np.isclose(sums[f"sum_w2l{n}"], float(np.sum(net.edges_lengths ** (2 * theta - 2 + n))), rtol=1e-12)
+    assert tuple(sums) == norms.SCHEMA_SUMS
 
 
 def test_theta1_is_unweighted(nets2d):
