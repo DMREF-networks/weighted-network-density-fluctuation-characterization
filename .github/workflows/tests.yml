@@ -5,9 +5,9 @@
 # The install step compiles the extension (setup.py), as it does for a user.  The
 # Dockerfile builds it with wndfc/streaming/setup.py instead; the release workflow tests that.
 #
-# A fourth job, fresh-install, is what a new user gets: the newest supported Python,
-# no lock file, no pyvoro, a plain (not editable) install, and the suite run against
-# the installed copy.
+# A fourth job, fresh-install, is what a new user gets, on the oldest and the newest
+# supported Python: no lock file (pip picks today's numpy, scipy and numba), no pyvoro,
+# a plain (not editable) install, and the suite run against the installed copy.
 #
 # The jobs run inside the Dockerfile's base image, the reference environment.
 # pyvoro compiled directly on the ubuntu-26.04 runner returns wrong cells.
@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.13"]
+        python: ["3.10", "3.15"]
     env:
       PIP_ROOT_USER_ACTION: ignore
       WNDFC_TEST_ROOT: installed     # the tests import the installed package, not the checkout

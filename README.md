@@ -18,7 +18,7 @@ Companion code for the paper cited [below](#citation). Import and command name: 
 
 ### Pip install
 
-Python 3.10–3.13 on Linux, Windows and Apple-silicon Mac; no compiler needed. This installs the `wndfc` package and command. The figure scripts and the tests are in this repository, not in the package. On an Intel Mac, use the Docker route.
+Python 3.10–3.15 on Linux, Windows and Apple-silicon Mac; no compiler needed. This installs the `wndfc` package and command. The figure scripts and the tests are in this repository, not in the package. On an Intel Mac, use the Docker route.
 
 ```sh
 pip install wndfc
@@ -26,7 +26,7 @@ pip install wndfc
 
 ### Local install
 
-Requires Python 3.10–3.13 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, Python 3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
+Requires Python 3.10–3.15 and a C++ compiler (Windows: Visual Studio Build Tools; Mac: `xcode-select --install`; Linux: `sudo apt install build-essential`). The install compiles `wndfc`'s voro++ streaming extension. [pyvoro](https://github.com/joe-jordan/pyvoro) is optional (`pip install -e ".[pyvoro]"`, or `pip install "wndfc[pyvoro]"` from PyPI; Python 3.10 only): it is the reference the tests compare against, and 2D `V` networks on exact-lattice points need it.
 
 
 ```sh
@@ -81,7 +81,7 @@ python wndfc/streaming/setup.py build_ext --inplace
 ```
 **CUDA GPU spectra (2D/3D):** The spectral sum is `O(edges x wavevectors)` and dominates runtime at large N or high `kmax`. The CuPy backend moves that sum onto the GPU.
 ```sh
-pip install -e ".[gpu]"
+pip install "wndfc[gpu]"                        # in a clone: pip install -e ".[gpu]"
 ```
 Select with `--chi-backend cupy` or `backend="cupy"` (only the spectral sum runs on the GPU). The `[gpu]` extra targets CUDA 12.x; otherwise install a CuPy build matching your CUDA version. Float64 throughout, so consumer cards are slow.
 
@@ -89,7 +89,7 @@ Select with `--chi-backend cupy` or `backend="cupy"` (only the spectral sum runs
 
 ```sh
 # Delaunay network on 1600 uniform i.i.d. points in [0, 40)^2, apex-based (𝒟) weights;
-# computes \tilde{chi}(k) to k = 30 plus the direct weighted edge-length variance -> run.npz
+# computes the spectral density chi(k) to k = 30 plus the direct weighted edge-length variance -> run.npz
 wndfc --poisson 1600 -L 40 --ntype D --weight dual_diamond_planar \
     --kmax 30 --with-direct-sigma2 --out run.npz
 ```
