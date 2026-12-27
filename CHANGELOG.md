@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-A progress bar on the command line, and clearer handling of input files and
-mistakes. Results are unchanged.
+A progress bar on the command line, sets of runs with their figures, and
+clearer handling of input files and mistakes. Results are unchanged.
 
 ### Added
 
@@ -12,6 +12,16 @@ mistakes. Results are unchanged.
   estimate of the time left. It is drawn on the error stream, only when that
   is a terminal, and erased when the stage ends. `--no-progress` turns it
   off. In Python, `wndfc.progress.enabled = True` turns it on.
+- `wndfc run FILE [DIR]` runs every calculation of an experiment file (JSON:
+  point patterns, networks, weights, number of realisations, measurements).
+  Each calculation is the ordinary command, so the result files are the ones
+  that command writes, in the `--out-root` layout.
+- `wndfc plot DIR` draws the results under such a directory, or under any
+  `--out-root` directory: means over the seeds on the paper's axes, one image
+  per measurement, laid out by point pattern or by weight. It needs
+  matplotlib: `pip install "wndfc[plot]"`.
+- `wndfc explore` asks for the experiment on the terminal, runs it and draws
+  it.
 - `wndfc --version`.
 - Comma-separated point files are read (only whitespace-separated ones were,
   whatever the README said). One header row is skipped, with a warning.
