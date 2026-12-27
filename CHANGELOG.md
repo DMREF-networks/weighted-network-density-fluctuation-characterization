@@ -19,8 +19,9 @@ clearer handling of input files and mistakes. Results are unchanged.
   that command writes, in the `--out-root` layout.
 - `wndfc plot DIR` draws the results under such a directory, or under any
   `--out-root` directory: means over the seeds on the paper's axes, one image
-  per measurement, laid out by point pattern or by weight. It needs
-  matplotlib: `pip install "wndfc[plot]"`.
+  per measurement. `--compare` chooses what shares a chart: the weights, the
+  point patterns or the networks (one or more). It needs matplotlib:
+  `pip install "wndfc[plot]"`.
 - `wndfc explore` asks for the experiment on the terminal, runs it and draws
   it.
 - `wndfc --version`.
