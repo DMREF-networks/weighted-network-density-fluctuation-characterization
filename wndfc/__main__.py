@@ -66,6 +66,14 @@ class Source:
     network_source: Optional[str] = None
 
 
+def _weight(name: str) -> str:
+    """``resolve_weight`` for the option parser, which prints only an ArgumentTypeError's text."""
+    try:
+        return resolve_weight(name)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from None
+
+
 def build_parser() -> argparse.ArgumentParser:
     """wndfc's argument parser.  ``parser.source_group`` is the mutually exclusive group
     of point sources (``--load-file``, ``--load-packing``, ``--poisson``, ``--url``, ``--hip``)."""
@@ -102,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--c-area-mode", type=str, default="sec_vor", choices=["sec_vor", "triangle"],
                    help="C: per-vertex cell area from a secondary Voronoi (sec_vor) or the Delaunay simplex")
     # weights
-    p.add_argument("--weight", type=resolve_weight, default="length_power", metavar="W",
+    p.add_argument("--weight", type=_weight, default="length_power", metavar="W",
                    help=f"one of {' '.join(WEIGHTS)}, or the paper's symbol V T D D2 (MCV MCT MCD MCD2); "
                         "theta/zeta = length_power")
     p.add_argument("--theta", "--zeta", dest="theta", type=float, default=1.0,
