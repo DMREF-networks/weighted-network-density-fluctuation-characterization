@@ -20,6 +20,7 @@ import argparse
 import os
 import sys
 import time
+import warnings
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Optional
@@ -249,11 +250,13 @@ def run(args, *, source=None, build=None, after_chi=None, after_save=None) -> in
     ``sigma2_R``, ``sigma2_direct``, ``sigma2_spectral``, ``sigma2_meta``, ``h_ell``, ``meta``,
     and for ``after_save`` ``out`` (the NPZ path).  Any stage may raise CLIError.
     """
-    try:
-        return _run(args, source, build, after_chi, after_save)
-    except CLIError as exc:
-        print(exc.message, file=sys.stderr)
-        return exc.code
+    with warnings.catch_warnings():               # the library's warnings as one line each
+        warnings.showwarning = lambda message, *a, **k: print(f"  WARN: {message}", file=sys.stderr)
+        try:
+            return _run(args, source, build, after_chi, after_save)
+        except CLIError as exc:
+            print(exc.message, file=sys.stderr)
+            return exc.code
 
 
 def main(argv=None) -> int:
