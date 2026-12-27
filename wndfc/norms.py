@@ -16,6 +16,8 @@ Stored (extensive, need the edge table):
   sum_w2l  = sum_e w_e^2 ell_e          (= sum w_eff^2 / ell)   -> Porod amplitude
   sum_w2l2 = sum_e w_e^2 ell_e^2        (= sum w_eff^2)          -> chi_self(0), sum rule
   sum_w2l3 = sum_e w_e^2 ell_e^3
+  sum_w2l4 = sum_e w_e^2 ell_e^4        (results written before 4.8.0 lack these two)
+  sum_w2l5 = sum_e w_e^2 ell_e^5
   sum_w2l_kmax = sum_e w_e^2 ell_e x_e g_d(x_e) / C_d,  x_e = k_max ell_e / 2
              (finite-k_max Porod normalizer; C_2 = 1, C_3 = pi/2)
   vertex_wedge_sum = sum_v sum_{a<b} w_a w_b (pi - gamma_ab) / sin gamma_ab
@@ -35,7 +37,7 @@ C_D = {2: 1.0, 3: float(np.pi) / 2.0}     # Porod constants (K_d in the paper)
 SCHEMA_IDENTITY = ("gauge", "d", "L", "V", "N_ell", "gen", "tess", "scheme", "theta",
                    "seed", "ens", "code_version", "voro_backend", "cell")
 SCHEMA_KGRID = ("dk", "k_max", "n_bins", "shell_mode")
-SCHEMA_SUMS = ("sum_wl", "sum_w2l", "sum_w2l2", "sum_w2l3", "sum_w2l_kmax")
+SCHEMA_SUMS = ("sum_wl", "sum_w2l", "sum_w2l2", "sum_w2l3", "sum_w2l4", "sum_w2l5", "sum_w2l_kmax")
 SCHEMA_EXPENSIVE = ("vertex_wedge_sum", "rho_w_emp")
 
 
@@ -50,6 +52,8 @@ def moment_sums(edge_lengths: np.ndarray, w_eff: np.ndarray, k_max: Optional[flo
         "sum_w2l":  float(np.sum(w * w * ell)),
         "sum_w2l2": float(np.sum(w * w * ell ** 2)),
         "sum_w2l3": float(np.sum(w * w * ell ** 3)),
+        "sum_w2l4": float(np.sum(w * w * ell ** 4)),
+        "sum_w2l5": float(np.sum(w * w * ell ** 5)),
         "sum_w2l_kmax": None,
     }
     if k_max is not None and k_max > 0:
